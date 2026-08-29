@@ -1,0 +1,17 @@
+# Third-party notices
+
+## Subdued Woodland camouflage photograph
+
+`app/src/main/res/drawable-nodpi/rambo_camo.jpg` is a resized copy of
+**RMP Subdued Woodland pattern.jpg**, photographed by Wikimedia Commons user
+Rizuan. The copyright holder released the work under the CC0 1.0 Universal
+Public Domain Dedication.
+
+- Source: https://commons.wikimedia.org/wiki/File:RMP_Subdued_Woodland_pattern.jpg
+- License: https://creativecommons.org/publicdomain/zero/1.0/
+
+## Generated visual assets
+
+`rambo_bullet_impact.png` and `rambo_explosion.png` were generated for Driver
+Driver using OpenAI image generation. They contain no third-party logos, text,
+people, or character likenesses.

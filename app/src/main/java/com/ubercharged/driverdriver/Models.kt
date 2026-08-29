@@ -1,0 +1,77 @@
+package com.ubercharged.driverdriver
+
+data class DriverSource(
+    val repo: String,
+    val displayName: String,
+    val description: String,
+    val stars: Int = 0,
+    val enabled: Boolean = true,
+    val custom: Boolean = false,
+)
+
+data class DriverAsset(
+    val id: Long,
+    val name: String,
+    val downloadUrl: String,
+    val sizeBytes: Long,
+    val downloadCount: Int,
+)
+
+data class DriverRelease(
+    val sourceRepo: String,
+    val sourceName: String,
+    val tag: String,
+    val title: String,
+    val publishedAt: String,
+    val htmlUrl: String,
+    val prerelease: Boolean,
+    val assets: List<DriverAsset>,
+)
+
+data class CatalogSnapshot(
+    val sources: List<DriverSource> = emptyList(),
+    val releases: List<DriverRelease> = emptyList(),
+    val rateLimitRemaining: Int? = null,
+)
+
+enum class LoadingState { IDLE, LOADING, READY, ERROR }
+
+data class DriverUiState(
+    val loadingState: LoadingState = LoadingState.IDLE,
+    val sources: List<DriverSource> = emptyList(),
+    val releases: List<DriverRelease> = emptyList(),
+    val destinationName: String? = null,
+    val autoUpdate: Boolean = false,
+    val message: String? = null,
+    val downloadingUrls: Set<String> = emptySet(),
+    val downloadedUrls: Set<String> = emptySet(),
+    val searchQuery: String = "",
+    val rateLimitRemaining: Int? = null,
+    val recommendedOnly: Boolean = true,
+    val mostRecentOnly: Boolean = false,
+    val deviceProfile: String = "Detecting device…",
+    val githubUser: String? = null,
+    val githubAuthBusy: Boolean = false,
+    val githubDeviceCode: GitHubDeviceCode? = null,
+    val themeMode: ThemeMode = ThemeMode.AUTO,
+    val accentColor: AccentColor = AccentColor.LIME,
+    val ramboMode: Boolean = false,
+)
+
+enum class ThemeMode { AUTO, LIGHT, DARK }
+
+enum class AccentColor(val label: String, val argb: Long) {
+    LIME("Lime", 0xFFA6FF4D),
+    CYAN("Cyan", 0xFF48D9FF),
+    VIOLET("Violet", 0xFFB39DFF),
+    AMBER("Amber", 0xFFFFC04D),
+    CORAL("Coral", 0xFFFF7C70),
+}
+
+data class GitHubDeviceCode(
+    val deviceCode: String,
+    val userCode: String,
+    val verificationUri: String,
+    val expiresIn: Int,
+    val interval: Int,
+)

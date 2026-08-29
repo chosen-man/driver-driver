@@ -1,0 +1,25 @@
+# Android and Gradle outputs
+.gradle/
+**/build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+
+# IDE and operating-system files
+.idea/
+*.iml
+.DS_Store
+
+# Local release artifacts and signing material
+artifacts/
+*.apk
+*.aab
+*.jks
+*.keystore
+keystore.properties
+
+# Local credentials or overrides
+*.env
+.env*
+gradle-local.properties
