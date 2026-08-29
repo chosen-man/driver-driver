@@ -38,6 +38,17 @@ The checked-in GitHub OAuth client ID is public application configuration. No cl
 
 The package ID is `com.ubercharged.driverdriver` and the minimum supported Android version is Android 8 (API 26).
 
+### Signed release builds
+
+Official release builds are signed with the private Driver Driver release key. The key and passwords are never stored in this repository. Maintainers can provide them at build time through these environment variables:
+
+- `DRIVER_DRIVER_KEYSTORE_FILE`
+- `DRIVER_DRIVER_KEYSTORE_PASSWORD`
+- `DRIVER_DRIVER_KEY_ALIAS`
+- `DRIVER_DRIVER_KEY_PASSWORD`
+
+With those variables set, run `./gradlew :app:assembleRelease`. Without them, Gradle can still create an unsigned release build for local inspection, but it must not be distributed as an official Driver Driver release.
+
 ## GitHub API note
 
 The app works with GitHub's unauthenticated public REST API and shows the remaining hourly request count when supplied by the API. When OAuth is configured, sign-in uses GitHub's device flow without requesting repository scopes. The resulting access token is stored using an Android Keystore AES-GCM key and is never logged.

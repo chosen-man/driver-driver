@@ -3,6 +3,17 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val releaseKeystoreFile = providers.environmentVariable("DRIVER_DRIVER_KEYSTORE_FILE").orNull
+val releaseKeystorePassword = providers.environmentVariable("DRIVER_DRIVER_KEYSTORE_PASSWORD").orNull
+val releaseKeyAlias = providers.environmentVariable("DRIVER_DRIVER_KEY_ALIAS").orNull
+val releaseKeyPassword = providers.environmentVariable("DRIVER_DRIVER_KEY_PASSWORD").orNull
+val hasReleaseSigning = listOf(
+    releaseKeystoreFile,
+    releaseKeystorePassword,
+    releaseKeyAlias,
+    releaseKeyPassword,
+).all { !it.isNullOrBlank() }
+
 android {
     namespace = "com.ubercharged.driverdriver"
     compileSdk = 36
@@ -31,6 +42,26 @@ android {
     defaultConfig {
         buildConfigField("String", "GITHUB_CLIENT_ID", "\"$githubClientId\"")
         buildConfigField("String", "DONATION_URL", "\"$donationUrl\"")
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseKeystoreFile!!)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
     }
 
     packaging {
