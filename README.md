@@ -35,9 +35,6 @@ Driver Driver is a handheld-first Android app for discovering and downloading em
     <td><img src="docs/screenshots/driver-help.png" alt="Driver help guide" /></td>
     <td><img src="docs/screenshots/settings.png" alt="Appearance and Rambo Mode settings" /></td>
   </tr>
-  <tr>
-    <td colspan="2"><img src="docs/screenshots/rambo-mode.png" alt="Driver Driver in Rambo Mode" /></td>
-  </tr>
 </table>
 
 ## Build
