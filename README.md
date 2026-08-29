@@ -24,6 +24,22 @@ Driver Driver is a handheld-first Android app for discovering and downloading em
 - Credits Chosen Man Studio in the app footer and links to `https://chosenman.studio`.
 - Writes through a `.download` file and verifies the published byte count before finalizing a file.
 
+## Screenshots
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/home.png" alt="Driver Driver home screen" /></td>
+    <td><img src="docs/screenshots/release-feed.png" alt="Recommended driver release and download options" /></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/driver-help.png" alt="Driver help guide" /></td>
+    <td><img src="docs/screenshots/settings.png" alt="Appearance and Rambo Mode settings" /></td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/screenshots/rambo-mode.png" alt="Driver Driver in Rambo Mode" /></td>
+  </tr>
+</table>
+
 ## Build
 
 Open the project in Android Studio with Android SDK 36 installed, or run:
