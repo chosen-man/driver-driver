@@ -63,6 +63,22 @@ class AppPreferences(context: Context) {
         get() = prefs.getBoolean(KEY_SKIP_ADD_SOURCE_GUIDE, false)
         set(value) { prefs.edit().putBoolean(KEY_SKIP_ADD_SOURCE_GUIDE, value).apply() }
 
+    var stableOnly: Boolean
+        get() = prefs.getBoolean("stable_only", true)
+        set(value) { prefs.edit().putBoolean("stable_only", value).apply() }
+
+    var wifiOnly: Boolean
+        get() = prefs.getBoolean("wifi_only", true)
+        set(value) { prefs.edit().putBoolean("wifi_only", value).apply() }
+
+    var lastCatalogCheck: String?
+        get() = prefs.getString("last_catalog_check", null)
+        set(value) { prefs.edit().putString("last_catalog_check", value).apply() }
+
+    fun markDownloaded(url: String) = synchronized(downloadLock) {
+        downloadedUrls = downloadedUrls + url
+    }
+
     fun enableNewCuratedSources() {
         val legacySources = setOf(
             "K11MCH1/AdrenoToolsDrivers",
@@ -78,6 +94,7 @@ class AppPreferences(context: Context) {
     }
 
     companion object {
+        private val downloadLock = Any()
         private const val KEY_DESTINATION = "destination_uri"
         private const val KEY_DESTINATION_NAME = "destination_name"
         private const val KEY_AUTO_UPDATE = "auto_update"

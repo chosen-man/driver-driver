@@ -2,6 +2,23 @@
 
 Driver Driver is a handheld-first Android app for discovering and downloading emulator graphics-driver packages from public GitHub releases. It was designed around Android gaming handhelds such as the Retroid Pocket family, but it works on Android 8.0 and newer.
 
+[Download the latest APK](https://github.com/chosen-man/driver-driver/releases/latest)
+
+## New in 0.8.0
+
+- **New app mark:** a custom stepped DD monogram, used consistently in the app, launcher and splash screen.
+- **My drivers:** save releases for later, keep downloaded files together, record the games and emulator you tested, and mark a driver as known good or problematic. Search by game, filename, creator or notes.
+- **Games:** search EmuReady's public community reports, view hardware and emulator settings, filter by the same GPU, and open the original report. If a report names an exact archive in the loaded GitHub catalog, download it directly. Older or ambiguous versions are left unmatched.
+- **Better downloads:** byte progress, cancellation, file-size validation, and Open / share for saved files. Files with colliding names and different sizes are preserved.
+- **Better browsing:** dedicated tabs, collapsible setup, release notes, stable-only filtering, immediate saved-catalog browsing and visible errors for individual sources. Refreshes use GitHub's conditional requests.
+- **Background updates:** respect stable-release and GPU filters, optionally wait for an unmetered connection, save successful downloads to My drivers, and show the last update result in Settings.
+
+Game reports are community observations, not guarantees of compatibility. Matching a filename does not establish that two devices will behave identically. The current integration searches the first 20 game results and the reports returned by EmuReady; refine the title or open EmuReady for more. Driver Driver is not affiliated with or endorsed by EmuReady.
+
+The Games tab sends search text and selected game/report IDs to EmuReady only when requested. It uses their [public integration API](https://www.emuready.com/docs/api/reference), caches responses briefly in memory, and never sends your GitHub token, local notes, or driver library. Read [EmuReady's privacy policy](https://www.emuready.com/privacy). No EmuReady login is required for browsing.
+
+Notes are stored locally and survive app upgrades. Uninstalling Driver Driver removes its local notes. Forgetting a library entry does not delete the driver archive from your chosen folder. Files downloaded before 0.8.0 can be added to the library by downloading them again; their existing files are reused when the size matches.
+
 ## Features
 
 - Ranks a curated starter catalog by live GitHub star counts.
@@ -28,8 +45,8 @@ Driver Driver is a handheld-first Android app for discovering and downloading em
 
 <table>
   <tr>
-    <td><img src="docs/screenshots/home.png" alt="Driver Driver home screen" /></td>
-    <td><img src="docs/screenshots/release-feed.png" alt="Recommended driver release and download options" /></td>
+    <td><img src="docs/screenshots/home-v0.8.png" alt="Driver Driver 0.8 home screen and DD logo" /></td>
+    <td><img src="docs/screenshots/library-v0.8.png" alt="My drivers library with downloaded archives" /></td>
   </tr>
   <tr>
     <td><img src="docs/screenshots/driver-help.png" alt="Driver help guide" /></td>
@@ -42,6 +59,8 @@ Driver Driver is a handheld-first Android app for discovering and downloading em
 Open the project in Android Studio with Android SDK 36 installed, or run:
 
 `./gradlew :app:assembleDebug`
+
+For an isolated test app that can coexist with the production install, run `./gradlew :app:assembleDebug -PDRIVER_DRIVER_PREVIEW=true`. This uses the package ID `com.ubercharged.driverdriver.preview` and the label Driver Driver Preview. Do not publish that debug build as a production release.
 
 Forks can provide their own GitHub OAuth app with Device Flow enabled and can override the donation destination:
 

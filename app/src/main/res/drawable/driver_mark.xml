@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="64dp" android:height="64dp" android:viewportWidth="64" android:viewportHeight="64">
+    <!-- Two bespoke, stepped D forms: driver versions stacked forward. -->
+    <path android:fillColor="#A6FF4D" android:fillType="evenOdd"
+        android:pathData="M11,18H23L33,28L29,47L19,55H3ZM18,28L14,45H17L20,42L22,32L19,28ZM39,9H51L61,19L57,38L47,46H31ZM46,19L42,36H45L48,33L50,23L47,19Z" />
+</vector>

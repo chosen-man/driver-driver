@@ -41,6 +41,6 @@ class DriverCatalogTest {
             assets = listOf(DriverAsset(1, "turnip_a8xx.zip", "https://example.test/a8.zip", 1, 0)),
         )
         assertFalse(DeviceAdvisor.isRecommended(a8Only, DeviceProfile("Adreno 740", 7)))
-        assertTrue(DeviceAdvisor.isRecommended(a8Only.copy(title = "Unified A7XX A8XX"), DeviceProfile("Adreno 740", 7)))
+        assertTrue(DeviceAdvisor.isRecommended(a8Only.copy(title = "Unified A7XX A8XX", assets = listOf(a8Only.assets.first().copy(name = "unified.zip"))), DeviceProfile("Adreno 740", 7)))
     }
 }

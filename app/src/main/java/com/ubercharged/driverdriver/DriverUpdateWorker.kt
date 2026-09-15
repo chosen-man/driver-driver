@@ -16,25 +16,35 @@ import java.util.concurrent.TimeUnit
 class DriverUpdateWorker(appContext: Context, params: WorkerParameters) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val prefs = AppPreferences(applicationContext)
+        if (!prefs.autoUpdate) return@withContext Result.success()
         val destination = prefs.destinationUri ?: return@withContext Result.failure()
-        val downloaded = prefs.downloadedUrls.toMutableSet()
         var count = 0
 
         try {
-            prefs.enabledRepos.forEach { repo ->
-                GitHubClient(GitHubAuthStore(applicationContext).token()).loadLatestAssets(repo).forEach { asset ->
-                    if (asset.downloadUrl !in downloaded) {
-                        DriverDownloader(applicationContext, GitHubClient(GitHubAuthStore(applicationContext).token()))
-                            .download(destination, repo.substringBefore('/'), asset)
-                        downloaded += asset.downloadUrl
-                        prefs.downloadedUrls = downloaded
+            val client = GitHubClient(GitHubAuthStore(applicationContext).token())
+            val sources = prefs.enabledRepos.map { DriverSource(it, it.substringBefore('/'), "") }
+            val snapshot = client.loadCatalog(sources)
+            val profile = DeviceAdvisor.detect()
+            val failures = snapshot.failures.toMutableMap()
+            snapshot.releases.filter { !prefs.stableOnly || !it.prerelease }.distinctBy { it.sourceRepo }.forEach { release ->
+                release.assets.filter { !prefs.recommendedOnly || DeviceAdvisor.isAssetRecommended(release, it, profile) }.forEach { asset ->
+                    if (asset.downloadUrl !in prefs.downloadedUrls && prefs.autoUpdate) try {
+                        val saved = DriverDownloader(applicationContext, client)
+                            .download(destination, release.sourceRepo.substringBefore('/'), asset, cancelled = { isStopped || !prefs.autoUpdate })
+                        prefs.markDownloaded(asset.downloadUrl)
+                        DriverLibrary(applicationContext).save(SavedDriver(asset, release.sourceRepo.substringBefore('/'), release.title,
+                            release.htmlUrl, saved.uri, Instant.now().toString()), keepNotes = true)
                         count++
+                    } catch (error: Exception) {
+                        failures[release.sourceRepo] = error.message ?: "Download failed"
                     }
                 }
             }
-            prefs.lastUpdateSummary = "Checked ${Instant.now()}; downloaded $count new file${if (count == 1) "" else "s"}."
-            Result.success()
-        } catch (_: Exception) {
+            prefs.lastUpdateSummary = "Checked ${Instant.now()}; downloaded $count new files." +
+                if (failures.isEmpty()) "" else " ${failures.size} sources need attention: ${failures.keys.joinToString()}."
+            if (failures.isEmpty()) Result.success() else Result.retry()
+        } catch (error: Exception) {
+            prefs.lastUpdateSummary = "Update could not finish: ${error.message ?: "Connection unavailable"}"
             Result.retry()
         }
     }
@@ -45,7 +55,7 @@ object UpdateScheduler {
 
     fun schedule(context: Context) {
         val constraints = Constraints.Builder()
-            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .setRequiredNetworkType(if (AppPreferences(context).wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
             .build()
         val request = PeriodicWorkRequestBuilder<DriverUpdateWorker>(12, TimeUnit.HOURS)
             .setConstraints(constraints)

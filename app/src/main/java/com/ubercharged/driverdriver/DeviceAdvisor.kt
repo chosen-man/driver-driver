@@ -24,12 +24,15 @@ object DeviceAdvisor {
     }
 
     fun isRecommended(release: DriverRelease, profile: DeviceProfile): Boolean {
+        return release.assets.any { isAssetRecommended(release, it, profile) }
+    }
+
+    fun isAssetRecommended(release: DriverRelease, asset: DriverAsset, profile: DeviceProfile): Boolean {
         val generation = profile.adrenoGeneration ?: return true
-        val text = buildString {
-            append(release.title).append(' ').append(release.tag).append(' ')
-            release.assets.forEach { append(it.name).append(' ') }
-        }.lowercase()
-        val explicitGenerations = Regex("(?:adreno[ _-]?|a)([678])(?:xx|\\d{2})").findAll(text)
+        val pattern = Regex("(?:adreno[ _-]?|a)([678])(?:xx|\\d{2})")
+        val name = asset.name.lowercase()
+        val text = if (pattern.containsMatchIn(name)) name else "${release.title} ${release.tag} $name".lowercase()
+        val explicitGenerations = pattern.findAll(text)
             .mapNotNull { it.groupValues[1].toIntOrNull() }
             .toSet()
         return explicitGenerations.isEmpty() || generation in explicitGenerations || "unified" in text

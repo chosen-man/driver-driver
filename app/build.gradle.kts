@@ -19,11 +19,14 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.ubercharged.driverdriver"
+        applicationId = if (providers.gradleProperty("DRIVER_DRIVER_PREVIEW").orNull == "true")
+            "com.ubercharged.driverdriver.preview" else "com.ubercharged.driverdriver"
+        manifestPlaceholders["appLabel"] = if (providers.gradleProperty("DRIVER_DRIVER_PREVIEW").orNull == "true")
+            "Driver Driver Preview" else "Driver Driver"
         minSdk = 26
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.7.0"
+        versionCode = 9
+        versionName = "0.8.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -86,6 +89,7 @@ dependencies {
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     debugImplementation("androidx.compose.ui:ui-test-manifest")

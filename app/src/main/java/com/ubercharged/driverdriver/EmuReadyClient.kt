@@ -1,0 +1,79 @@
+package com.ubercharged.driverdriver
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+data class CommunityGame(val id: String, val title: String, val system: String, val reports: Int)
+data class CommunityReport(
+    val id: String, val device: String, val gpu: String, val emulator: String,
+    val performance: String, val notes: String, val date: String, val author: String,
+    val fields: Map<String, String> = emptyMap(),
+) {
+    val url: String get() = "https://www.emuready.com/listings/$id"
+    val driver: String get() = fields.entries.firstOrNull { it.key.contains("driver", true) }?.value.orEmpty()
+}
+
+/** Uses only EmuReady's documented public integration endpoints. No account tokens. */
+class EmuReadyClient {
+    fun search(query: String): List<CommunityGame> {
+        val json = get("games.get", JSONObject().put("search", query.trim().take(100)).put("limit", 20))
+        return objects(json.optJSONArray("games")).filter { !it.optBoolean("isErotic") }.map {
+            CommunityGame(it.getString("id"), it.getString("title"), it.optJSONObject("system")?.optString("name").orEmpty(), it.optJSONObject("_count")?.optInt("listings") ?: 0)
+        }
+    }
+
+    fun reports(gameId: String): List<CommunityReport> = objects(
+        get("listings.byGame", JSONObject().put("gameId", gameId)).optJSONArray("listings")
+    ).filter { it.optString("status") == "APPROVED" }.map(::parseReport)
+
+    fun detail(id: String): CommunityReport = parseReport(get("listings.byId", JSONObject().put("id", id)))
+
+    private fun get(route: String, input: JSONObject): JSONObject {
+        val key = route + input.toString()
+        synchronized(cache) { cache[key]?.takeIf { System.currentTimeMillis() - it.first < 15 * 60 * 1000 }?.let { return JSONObject(it.second) } }
+        val encoded = URLEncoder.encode(JSONObject().put("json", input).toString(), "UTF-8")
+        val connection = URL("https://www.emuready.com/api/mobile/trpc/$route?input=$encoded").openConnection() as HttpURLConnection
+        connection.connectTimeout = 15000
+        connection.readTimeout = 20000
+        connection.setRequestProperty("User-Agent", "DriverDriver/0.8 (https://github.com/chosen-man/driver-driver)")
+        connection.setRequestProperty("Accept", "application/json")
+        return try {
+            check(connection.responseCode in 200..299) { "EmuReady is unavailable (HTTP ${connection.responseCode}). Try again later or open EmuReady." }
+            val data = JSONObject(connection.inputStream.bufferedReader().use { it.readText() }).getJSONObject("result").getJSONObject("data")
+            val json = data.optJSONObject("json") ?: data
+            synchronized(cache) {
+                if (cache.size >= 40) cache.remove(cache.keys.first())
+                cache[key] = System.currentTimeMillis() to json.toString()
+            }
+            json
+        } finally { connection.disconnect() }
+    }
+
+    companion object {
+        private val cache = linkedMapOf<String, Pair<Long, String>>()
+        private fun objects(array: JSONArray?): List<JSONObject> = if (array == null) emptyList() else (0 until array.length()).map { array.getJSONObject(it) }
+        private fun JSONObject.text(key: String) = optString(key).takeUnless { it == "null" }.orEmpty()
+        fun parseReport(json: JSONObject): CommunityReport {
+            val device = json.optJSONObject("device") ?: JSONObject()
+            val fields = objects(json.optJSONArray("customFieldValues")).associate {
+                val definition = it.optJSONObject("customFieldDefinition") ?: JSONObject()
+                definition.text("label").ifBlank { definition.text("name") } to it.text("value")
+            }.filterKeys { it.isNotBlank() }
+            return CommunityReport(json.getString("id"),
+                listOf(device.optJSONObject("brand")?.text("name").orEmpty(), device.text("modelName")).filter { it.isNotBlank() }.joinToString(" "),
+                device.optJSONObject("soc")?.text("gpuModel").orEmpty(), json.optJSONObject("emulator")?.text("name").orEmpty(),
+                json.optJSONObject("performance")?.text("label").orEmpty(), json.text("notes"), json.text("createdAt"),
+                json.optJSONObject("author")?.text("name").orEmpty(), fields)
+        }
+
+        fun matchingAssets(driver: String, releases: List<DriverRelease>): List<Pair<DriverRelease, DriverAsset>> {
+            if (driver.isBlank()) return emptyList()
+            // Only an explicit archive filename is eligible. Never guess from version numbers.
+            val filenames = driver.split("|||").map { it.trim() }.filter { DriverCatalog.isDriverAsset(it) }.toSet()
+            return releases.flatMap { release -> release.assets.filter { it.name in filenames }.map { release to it } }
+        }
+    }
+}

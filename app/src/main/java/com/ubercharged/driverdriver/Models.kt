@@ -26,12 +26,14 @@ data class DriverRelease(
     val htmlUrl: String,
     val prerelease: Boolean,
     val assets: List<DriverAsset>,
+    val notes: String = "",
 )
 
 data class CatalogSnapshot(
     val sources: List<DriverSource> = emptyList(),
     val releases: List<DriverRelease> = emptyList(),
     val rateLimitRemaining: Int? = null,
+    val failures: Map<String, String> = emptyMap(),
 )
 
 enum class LoadingState { IDLE, LOADING, READY, ERROR }
@@ -56,7 +58,30 @@ data class DriverUiState(
     val themeMode: ThemeMode = ThemeMode.AUTO,
     val accentColor: AccentColor = AccentColor.LIME,
     val ramboMode: Boolean = false,
+    val stableOnly: Boolean = true,
+    val wifiOnly: Boolean = true,
+    val library: List<SavedDriver> = emptyList(),
+    val downloadProgress: Map<String, Long> = emptyMap(),
+    val lastChecked: String? = null,
+    val sourceErrors: Map<String, String> = emptyMap(),
 )
+
+data class SavedDriver(
+    val asset: DriverAsset,
+    val creator: String,
+    val releaseTitle: String,
+    val releaseUrl: String,
+    val documentUri: String? = null,
+    val savedAt: String = "",
+    val game: String = "",
+    val emulator: String = "",
+    val notes: String = "",
+    val verdict: DriverVerdict = DriverVerdict.UNTESTED,
+)
+
+enum class DriverVerdict(val label: String) {
+    UNTESTED("Not tested"), WORKS("Known good"), ISSUES("Has issues")
+}
 
 enum class ThemeMode { AUTO, LIGHT, DARK }
 

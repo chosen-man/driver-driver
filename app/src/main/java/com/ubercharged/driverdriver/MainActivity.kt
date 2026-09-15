@@ -84,6 +84,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -101,10 +106,16 @@ class MainActivity : ComponentActivity() {
     private lateinit var authStore: GitHubAuthStore
     private lateinit var deviceProfile: DeviceProfile
     private var uiState by mutableStateOf(DriverUiState())
+    private lateinit var library: DriverLibrary
+    private val cancellations = ConcurrentHashMap<String, AtomicBoolean>()
+    private var selectedTab by mutableStateOf("Drivers")
+    private var editingDriver by mutableStateOf<SavedDriver?>(null)
+    private var releaseDetails by mutableStateOf<DriverRelease?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         preferences = AppPreferences(this)
+        library = DriverLibrary(this)
         preferences.enableNewCuratedSources()
         authStore = GitHubAuthStore(this)
         deviceProfile = DeviceAdvisor.detect()
@@ -119,6 +130,10 @@ class MainActivity : ComponentActivity() {
             themeMode = preferences.themeMode,
             accentColor = preferences.accentColor,
             ramboMode = preferences.ramboMode,
+            stableOnly = preferences.stableOnly,
+            wifiOnly = preferences.wifiOnly,
+            library = library.all(),
+            lastChecked = preferences.lastCatalogCheck,
         )
         setContent {
             DriverDriverTheme(uiState.themeMode, uiState.accentColor, uiState.ramboMode) { DriverDriverScreen() }
@@ -144,13 +159,22 @@ class MainActivity : ComponentActivity() {
         uiState = uiState.copy(loadingState = LoadingState.LOADING, message = null)
         Thread {
             try {
-                val snapshot = GitHubClient(authStore.token()).loadCatalog(allConfiguredSources())
+                val client = GitHubClient(authStore.token(), this)
+                val configured = allConfiguredSources()
+                val saved = client.loadSavedCatalog(configured)
+                if (saved.releases.isNotEmpty()) runOnUiThread {
+                    if (uiState.releases.isEmpty()) uiState = uiState.copy(sources = saved.sources.map { it.copy(enabled = it.repo in preferences.enabledRepos) }, releases = saved.releases)
+                }
+                val snapshot = client.loadCatalog(configured)
+                if (snapshot.failures.isEmpty()) preferences.lastCatalogCheck = Instant.now().toString()
                 runOnUiThread {
                     uiState = uiState.copy(
                         loadingState = LoadingState.READY,
-                        sources = snapshot.sources,
+                        sources = snapshot.sources.map { it.copy(enabled = it.repo in preferences.enabledRepos) },
                         releases = snapshot.releases,
                         rateLimitRemaining = snapshot.rateLimitRemaining,
+                        sourceErrors = snapshot.failures,
+                        lastChecked = preferences.lastCatalogCheck,
                     )
                 }
             } catch (error: Exception) {
@@ -172,6 +196,10 @@ class MainActivity : ComponentActivity() {
                 Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
             )
             val name = androidx.documentfile.provider.DocumentFile.fromTreeUri(this, uri)?.name ?: "Selected folder"
+            if (preferences.destinationUri != uri) {
+                preferences.downloadedUrls = emptySet()
+                uiState = uiState.copy(downloadedUrls = emptySet())
+            }
             preferences.destinationUri = uri
             preferences.destinationName = name
             uiState = uiState.copy(destinationName = name, message = "Downloads will be saved to $name")
@@ -211,13 +239,15 @@ class MainActivity : ComponentActivity() {
         return true
     }
 
-    private fun download(creator: String, asset: DriverAsset) {
+    private fun download(creator: String, asset: DriverAsset, releaseTitle: String = asset.name, releaseUrl: String = "") {
         val destination = preferences.destinationUri
         if (destination == null) {
             uiState = uiState.copy(message = if (uiState.ramboMode) "No extraction point. Choose a download folder first." else "Choose a download folder first.")
             return
         }
         if (asset.downloadUrl in uiState.downloadingUrls) return
+        val cancel = AtomicBoolean(false)
+        cancellations[asset.downloadUrl] = cancel
         uiState = uiState.copy(
             downloadingUrls = uiState.downloadingUrls + asset.downloadUrl,
             message = if (uiState.ramboMode) "Acquiring ${asset.name}… stay frosty." else "Downloading ${asset.name}…",
@@ -225,25 +255,57 @@ class MainActivity : ComponentActivity() {
         Thread {
             try {
                 val savedName = DriverDownloader(this, GitHubClient(authStore.token()))
-                    .download(destination, creator, asset)
-                preferences.downloadedUrls = preferences.downloadedUrls + asset.downloadUrl
+                    .download(destination, creator, asset, cancelled = { cancel.get() }, progress = { bytes ->
+                        runOnUiThread { uiState = uiState.copy(downloadProgress = uiState.downloadProgress + (asset.downloadUrl to bytes)) }
+                    })
+                preferences.markDownloaded(asset.downloadUrl)
+                library.save(SavedDriver(asset, creator, releaseTitle, releaseUrl, savedName.uri, Instant.now().toString()), keepNotes = true)
                 runOnUiThread {
                     uiState = uiState.copy(
                         downloadingUrls = uiState.downloadingUrls - asset.downloadUrl,
                         downloadedUrls = preferences.downloadedUrls,
-                        message = if (uiState.ramboMode) "$savedName reached the extraction point. Mission accomplished."
-                            else "$savedName is ready in ${preferences.destinationName}.",
+                        library = library.all(),
+                        downloadProgress = uiState.downloadProgress - asset.downloadUrl,
+                        message = "${savedName.path} is ready. Find it in My drivers.",
                     )
                 }
             } catch (error: Exception) {
                 runOnUiThread {
                     uiState = uiState.copy(
                         downloadingUrls = uiState.downloadingUrls - asset.downloadUrl,
+                        downloadProgress = uiState.downloadProgress - asset.downloadUrl,
                         message = error.message ?: "Download failed",
                     )
                 }
+            } finally {
+                cancellations.remove(asset.downloadUrl)
             }
         }.start()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::library.isInitialized) uiState = uiState.copy(library = library.all(), downloadedUrls = preferences.downloadedUrls)
+    }
+
+    override fun onDestroy() {
+        cancellations.values.forEach { it.set(true) }
+        super.onDestroy()
+    }
+
+    private fun shareDriver(entry: SavedDriver) {
+        val uri = entry.documentUri?.let(Uri::parse)
+        try {
+            check(uri != null && androidx.documentfile.provider.DocumentFile.fromSingleUri(this, uri)?.exists() == true) {
+                "This file was moved or removed. Download it again to share it."
+            }
+            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                type = "application/octet-stream"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                clipData = ClipData.newRawUri(entry.asset.name, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }, "Open driver with"))
+        } catch (error: Exception) { uiState = uiState.copy(message = error.message ?: "Could not open file") }
     }
 
     private fun setRecommendedOnly(enabled: Boolean) {
@@ -347,11 +409,46 @@ class MainActivity : ComponentActivity() {
             if (uri != null) useDestination(uri)
         }
 
-        Scaffold(containerColor = Ink) { padding ->
+        Scaffold(containerColor = Ink, topBar = {
+            Column(Modifier.background(Panel).padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Wordmark(Modifier.weight(1f))
+                    IconButton(onClick = ::openDonation) { Icon(Icons.Outlined.Coffee, "Buy me a coffee", tint = Muted) }
+                    IconButton(onClick = { showHelp = true }) { Icon(Icons.AutoMirrored.Outlined.HelpOutline, "Help", tint = Muted) }
+                    IconButton(onClick = { showSettings = true }) { Icon(Icons.Outlined.Settings, "Settings", tint = Muted) }
+                }
+                Row(Modifier.fillMaxWidth()) {
+                    listOf("Drivers", "My drivers", "Games").forEach { tab ->
+                        TextButton(onClick = { selectedTab = tab }, modifier = Modifier.weight(1f)) {
+                            Text(tab, color = if (selectedTab == tab) Accent else Muted, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+                uiState.message?.let { message ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(message, modifier = Modifier.weight(1f), color = OnSurface, fontSize = 12.sp, maxLines = 3)
+                        TextButton(onClick = { uiState = uiState.copy(message = null) }) { Text("Dismiss") }
+                    }
+                }
+                if (uiState.downloadingUrls.isNotEmpty()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val total = uiState.downloadProgress.values.sum()
+                        Text("${uiState.downloadingUrls.size} downloads • ${formatBytes(total)} received", Modifier.weight(1f), color = Accent, fontSize = 12.sp)
+                        TextButton(onClick = { cancellations.values.forEach { it.set(true) } }) { Text("Cancel all") }
+                    }
+                }
+            }
+        }) { padding ->
             BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
                 if (uiState.ramboMode) RamboBackdrop(Modifier.matchParentSize())
                 val wide = maxWidth >= 840.dp
-                if (wide) {
+                if (selectedTab == "My drivers") {
+                    LibraryScreen()
+                } else if (selectedTab == "Games") {
+                    GameReportsScreen(deviceProfile.label, uiState.releases, onDownload = { release, asset ->
+                        download(release.sourceRepo.substringBefore('/'), asset, release.title, release.htmlUrl)
+                    })
+                } else if (wide) {
                     Row(Modifier.fillMaxSize()) {
                         SidePanel(
                             modifier = Modifier.width(330.dp).fillMaxHeight(),
@@ -378,6 +475,20 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
+        }
+
+        editingDriver?.let { entry ->
+            DriverNotesDialog(entry, onDismiss = { editingDriver = null }, onSave = {
+                library.save(it)
+                uiState = uiState.copy(library = library.all())
+                editingDriver = null
+            })
+        }
+        releaseDetails?.let { release ->
+            AlertDialog(onDismissRequest = { releaseDetails = null }, title = { Text(release.title) },
+                text = { Text(release.notes.ifBlank { "No release notes supplied by this creator." }, modifier = Modifier.verticalScroll(rememberScrollState())) },
+                confirmButton = { TextButton(onClick = { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release.htmlUrl))) }) { Text("View on GitHub") } },
+                dismissButton = { TextButton(onClick = { releaseDetails = null }) { Text("Close") } })
         }
 
         if (showAddSourceGuide) {
@@ -430,7 +541,7 @@ class MainActivity : ComponentActivity() {
         onSettings: () -> Unit,
     ) {
         Column(
-            modifier.background(Panel).padding(horizontal = 24.dp, vertical = 28.dp),
+            modifier.background(Panel).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 28.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -462,7 +573,7 @@ class MainActivity : ComponentActivity() {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 uiState.sources.take(6).forEach { SourceToggle(it) }
             }
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(12.dp))
             Text(
                 if (uiState.ramboMode) "Field rule: test one driver at a time. Friendly fire still counts."
                 else "Driver Driver downloads published archives as-is. Compatibility still depends on your GPU and emulator.",
@@ -486,6 +597,7 @@ class MainActivity : ComponentActivity() {
         val enabledRepos = uiState.sources.filter { it.enabled }.map { it.repo }.toSet()
         val filteredReleases = uiState.releases.filter { release ->
             release.sourceRepo in enabledRepos &&
+                (!uiState.stableOnly || !release.prerelease) &&
                 (!uiState.recommendedOnly || DeviceAdvisor.isRecommended(release, deviceProfile)) &&
                 (uiState.searchQuery.isBlank() ||
                     release.title.contains(uiState.searchQuery, true) ||
@@ -498,6 +610,7 @@ class MainActivity : ComponentActivity() {
             filteredReleases
         }
         val listState = rememberLazyListState()
+        var showSetup by rememberSaveable { mutableStateOf(uiState.destinationName == null) }
 
         Box(modifier) {
             LazyColumn(
@@ -513,13 +626,8 @@ class MainActivity : ComponentActivity() {
             ) {
             item {
                 if (compactHeader) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Wordmark(Modifier.weight(1f))
-                        IconButton(onClick = ::openDonation) { Icon(Icons.Outlined.Coffee, "Buy me a coffee", tint = Muted) }
-                        IconButton(onClick = onHelp) { Icon(Icons.AutoMirrored.Outlined.HelpOutline, "Help", tint = Muted) }
-                        IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Settings", tint = Muted) }
-                    }
-                    Spacer(Modifier.height(20.dp))
+                    TextButton(onClick = { showSetup = !showSetup }) { Text(if (showSetup) "Hide download setup" else "Folder, filters & GitHub") }
+                    if (showSetup) {
                     DestinationCard(onChooseFolder)
                     Spacer(Modifier.height(12.dp))
                     AutoUpdateRow()
@@ -528,6 +636,7 @@ class MainActivity : ComponentActivity() {
                     Spacer(Modifier.height(12.dp))
                     GitHubAccountCard()
                     Spacer(Modifier.height(22.dp))
+                    }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -557,8 +666,8 @@ class MainActivity : ComponentActivity() {
                     shape = RoundedCornerShape(16.dp),
                 )
             }
-            uiState.message?.let { message ->
-                item { StatusStrip(message) }
+            if (uiState.sourceErrors.isNotEmpty()) {
+                item { StatusStrip(uiState.sourceErrors.entries.joinToString("\n") { "${it.key}: ${it.value}" }) }
             }
             if (compactHeader) {
                 item {
@@ -589,6 +698,7 @@ class MainActivity : ComponentActivity() {
                 items(visibleReleases, key = { "${it.sourceRepo}:${it.tag}" }) { release -> ReleaseCard(release) }
             }
             item {
+                uiState.lastChecked?.let { Text("Last complete refresh: ${formatDate(it)}", color = Muted, fontSize = 11.sp) }
                 val limit = uiState.rateLimitRemaining?.let { "$it GitHub API requests remaining this hour" }
                     ?: "Public GitHub releases • no account required"
                 Text(limit, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(vertical = 12.dp))
@@ -661,15 +771,14 @@ class MainActivity : ComponentActivity() {
     private fun Wordmark(modifier: Modifier = Modifier) {
         Row(modifier, verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(Accent),
+                Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(Ink),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("DD", color = Ink, fontWeight = FontWeight.Black, fontSize = 15.sp, letterSpacing = (-1).sp)
                 Icon(
-                    Icons.Outlined.CloudDownload,
+                    painterResource(R.drawable.driver_mark),
                     contentDescription = null,
-                    tint = Ink,
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(3.dp).size(14.dp),
+                    tint = Accent,
+                    modifier = Modifier.size(40.dp),
                 )
                 if (uiState.ramboMode) {
                     Image(
@@ -766,6 +875,10 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun FilterControls() {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ToggleSetting("Stable releases only", "Hide previews in the feed and automatic downloads", uiState.stableOnly) { enabled ->
+                preferences.stableOnly = enabled
+                uiState = uiState.copy(stableOnly = enabled)
+            }
             ToggleSetting(
                 title = if (uiState.ramboMode) "Recommended loadout" else "Recommended for your device",
                 detail = uiState.deviceProfile,
@@ -870,7 +983,7 @@ class MainActivity : ComponentActivity() {
                         }
                         Text(release.title, color = OnSurface, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
                         Text(
-                            "${formatDate(release.publishedAt)}  •  ${if (DeviceAdvisor.isRecommended(release, deviceProfile)) if (uiState.ramboMode) "Cleared for ${deviceProfile.label}" else "Recommended for ${deviceProfile.label}" else if (uiState.ramboMode) "Unverified terrain" else "Other GPU target"}",
+                            "${formatDate(release.publishedAt)}  •  ${deviceProfile.label} • Check creator compatibility notes",
                             color = Muted,
                             fontSize = 11.sp,
                         )
@@ -878,13 +991,14 @@ class MainActivity : ComponentActivity() {
                     Text(release.tag, color = Muted, fontSize = 11.sp, modifier = Modifier.background(Surface, RoundedCornerShape(8.dp)).padding(8.dp))
                 }
                 HorizontalDivider(color = Line)
-                release.assets.forEach { asset -> AssetRow(release.sourceRepo.substringBefore('/'), asset) }
+                TextButton(onClick = { releaseDetails = release }) { Text("Release notes & source") }
+                release.assets.filter { !uiState.recommendedOnly || DeviceAdvisor.isAssetRecommended(release, it, deviceProfile) }.forEach { asset -> AssetRow(release, asset) }
             }
         }
     }
 
     @Composable
-    private fun AssetRow(creator: String, asset: DriverAsset) {
+    private fun AssetRow(release: DriverRelease, asset: DriverAsset) {
         val downloading = asset.downloadUrl in uiState.downloadingUrls
         val downloaded = asset.downloadUrl in uiState.downloadedUrls
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -898,10 +1012,19 @@ class MainActivity : ComponentActivity() {
             Column(Modifier.weight(1f)) {
                 Text(asset.name, color = OnSurface, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 2)
                 Text("${formatBytes(asset.sizeBytes)}  •  ${asset.downloadCount} downloads", color = Muted, fontSize = 10.sp)
+                if (downloading) {
+                    val bytes = uiState.downloadProgress[asset.downloadUrl] ?: 0L
+                    Text(if (bytes == 0L) "Queued / connecting…" else "${formatBytes(bytes)} / ${formatBytes(asset.sizeBytes)}", color = Accent, fontSize = 11.sp)
+                    TextButton(onClick = { cancellations[asset.downloadUrl]?.set(true) }) { Text("Cancel") }
+                }
+                TextButton(onClick = {
+                    library.save(SavedDriver(asset, release.sourceRepo.substringBefore('/'), release.title, release.htmlUrl, savedAt = Instant.now().toString()), keepNotes = true)
+                    uiState = uiState.copy(library = library.all(), message = "Saved to My drivers")
+                }) { Text(if (uiState.library.any { it.asset.downloadUrl == asset.downloadUrl }) "Saved" else "Save for later") }
             }
             Spacer(Modifier.width(10.dp))
             Button(
-                onClick = { download(creator, asset) },
+                onClick = { download(release.sourceRepo.substringBefore('/'), asset, release.title, release.htmlUrl) },
                 enabled = !downloading,
                 colors = ButtonDefaults.buttonColors(containerColor = if (downloaded) Surface else Accent, contentColor = if (downloaded) OnSurface else Ink),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
@@ -1092,6 +1215,28 @@ class MainActivity : ComponentActivity() {
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     item {
+                        Text("DOWNLOADS", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        ToggleSetting("Unmetered network only", "Automatic downloads wait for an unmetered connection", uiState.wifiOnly) { enabled ->
+                            preferences.wifiOnly = enabled
+                            uiState = uiState.copy(wifiOnly = enabled)
+                            if (preferences.autoUpdate) UpdateScheduler.schedule(this@MainActivity)
+                        }
+                        Text(preferences.lastUpdateSummary ?: "No background update has run yet.", color = Muted, fontSize = 12.sp)
+                    }
+                    item {
+                        Text("CUSTOM SOURCES", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        uiState.sources.filter { it.custom }.forEach { source ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(source.repo, Modifier.weight(1f), color = OnSurface, fontSize = 12.sp)
+                                TextButton(onClick = {
+                                    preferences.customRepos = preferences.customRepos - source.repo
+                                    preferences.enabledRepos = preferences.enabledRepos - source.repo
+                                    uiState = uiState.copy(sources = allConfiguredSources())
+                                }) { Text("Remove") }
+                            }
+                        }
+                    }
+                    item {
                         Text("APPEARANCE", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         ThemeMode.entries.forEach { mode ->
                             Row(
@@ -1168,6 +1313,74 @@ class MainActivity : ComponentActivity() {
             },
             confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
         )
+    }
+
+    @Composable
+    private fun LibraryScreen() {
+        var query by rememberSaveable { mutableStateOf("") }
+        var knownGoodOnly by rememberSaveable { mutableStateOf(false) }
+        val entries = uiState.library.filter {
+            (!knownGoodOnly || it.verdict == DriverVerdict.WORKS) &&
+                listOf(it.asset.name, it.game, it.emulator, it.notes, it.creator).any { text -> text.contains(query, true) }
+        }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            item {
+                Text("My drivers", color = OnSurface, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                Text("Keep the drivers that work, and remember which games you tested. Notes stay on this device.", color = Muted)
+            }
+            item {
+                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search drivers, games or notes") }, singleLine = true)
+                ToggleSetting("Known good only", "Your own tested drivers", knownGoodOnly) { knownGoodOnly = it }
+            }
+            if (entries.isEmpty()) item {
+                Text("No saved drivers match. Download a driver or choose Save for later in the Drivers tab.", color = Muted)
+            }
+            items(entries, key = { it.asset.downloadUrl }) { entry ->
+                Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(entry.asset.name, color = OnSurface, fontWeight = FontWeight.Bold)
+                        Text("${entry.creator} • ${entry.verdict.label}", color = Accent)
+                        Text(if (entry.documentUri != null) "Downloaded • ${formatBytes(entry.asset.sizeBytes)}" else "Saved for later", color = Muted, fontSize = 12.sp)
+                        if (entry.game.isNotBlank()) Text(entry.game, color = OnSurface)
+                        if (entry.emulator.isNotBlank()) Text(entry.emulator, color = Muted)
+                        if (entry.notes.isNotBlank()) Text(entry.notes, color = Muted, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = { editingDriver = entry }) { Text("Game notes") }
+                            if (entry.documentUri != null) TextButton(onClick = { shareDriver(entry) }) { Text("Open / share") }
+                            TextButton(onClick = { download(entry.creator, entry.asset, entry.releaseTitle, entry.releaseUrl) }, enabled = entry.asset.downloadUrl !in uiState.downloadingUrls) {
+                                Text(if (entry.asset.downloadUrl in uiState.downloadingUrls) "Downloading…" else if (entry.documentUri == null) "Download" else "Download again")
+                            }
+                            TextButton(onClick = {
+                                library.forget(entry.asset.downloadUrl)
+                                uiState = uiState.copy(library = library.all(), message = "Removed from library. The downloaded file is still in your folder.")
+                            }) { Text("Forget") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun DriverNotesDialog(entry: SavedDriver, onDismiss: () -> Unit, onSave: (SavedDriver) -> Unit) {
+        var game by remember { mutableStateOf(entry.game) }
+        var emulator by remember { mutableStateOf(entry.emulator) }
+        var notes by remember { mutableStateOf(entry.notes) }
+        var verdict by remember { mutableStateOf(entry.verdict) }
+        AlertDialog(onDismissRequest = onDismiss, title = { Text("Game notes") }, text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(entry.asset.name, fontSize = 12.sp)
+                OutlinedTextField(game, { game = it.take(200) }, label = { Text("Games tested") })
+                OutlinedTextField(emulator, { emulator = it.take(200) }, label = { Text("Emulator and version") })
+                DriverVerdict.entries.forEach { option ->
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { verdict = option }) {
+                        RadioButton(verdict == option, { verdict = option }); Text(option.label)
+                    }
+                }
+                OutlinedTextField(notes, { notes = it.take(4000) }, label = { Text("Settings, results or problems") }, minLines = 3)
+            }
+        }, confirmButton = { TextButton(onClick = { onSave(entry.copy(game = game, emulator = emulator, notes = notes, verdict = verdict)) }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
     }
 
     @Composable
