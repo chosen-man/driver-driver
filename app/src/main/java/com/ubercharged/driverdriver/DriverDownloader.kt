@@ -42,16 +42,25 @@ class DriverDownloader(private val context: Context, private val client: GitHubC
             try {
                 input.use { stream ->
                     context.contentResolver.openOutputStream(partial.uri, "w")?.use { output ->
-                        DownloadTransfer.copy(stream, output, asset.sizeBytes, cancelled, progress)
+                        DownloadTransfer.copy(
+                            stream,
+                            output,
+                            asset.sizeBytes,
+                            cancelled,
+                            progress,
+                            asset.sha256,
+                        )
                     } ?: error("Could not open the selected folder")
                 }
             } finally { connection.disconnect() }
             check(partial.renameTo(name)) { "Could not finalize $name" }
+            val finalized = directory.findFile(name)
+                ?: error("Could not locate the completed download")
+            return SavedFile("$creatorName/$name", finalized.uri.toString())
         } catch (error: Exception) {
             partial.delete()
             throw error
         }
-        SavedFile("$creatorName/$name", partial.uri.toString())
     }
     companion object { private val lock = Any() }
 }

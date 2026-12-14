@@ -24,7 +24,7 @@ class DriverUpdateWorker(appContext: Context, params: WorkerParameters) : Corout
             val client = GitHubClient(GitHubAuthStore(applicationContext).token())
             val sources = prefs.enabledRepos.map { DriverSource(it, it.substringBefore('/'), "") }
             val snapshot = client.loadCatalog(sources)
-            val profile = DeviceAdvisor.detect()
+            val profile = DeviceAdvisor.withOverride(DeviceAdvisor.detect(), prefs.gpuGenerationOverride)
             val failures = snapshot.failures.toMutableMap()
             snapshot.releases.filter { !prefs.stableOnly || !it.prerelease }.distinctBy { it.sourceRepo }.forEach { release ->
                 release.assets.filter { !prefs.recommendedOnly || DeviceAdvisor.isAssetRecommended(release, it, profile) }.forEach { asset ->
