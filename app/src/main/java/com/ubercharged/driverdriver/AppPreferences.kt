@@ -71,6 +71,10 @@ class AppPreferences(context: Context) {
         get() = prefs.getBoolean("wifi_only", true)
         set(value) { prefs.edit().putBoolean("wifi_only", value).apply() }
 
+    var gpuGenerationOverride: Int?
+        get() = prefs.getInt("gpu_generation_override", 0).takeIf { it in 6..8 }
+        set(value) { prefs.edit().putInt("gpu_generation_override", value ?: 0).apply() }
+
     var lastCatalogCheck: String?
         get() = prefs.getString("last_catalog_check", null)
         set(value) { prefs.edit().putString("last_catalog_check", value).apply() }

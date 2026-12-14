@@ -37,6 +37,9 @@ object DriverCatalog {
     fun isValidRepo(value: String): Boolean =
         value.matches(Regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"))
 
+    fun enabledSources(sources: List<DriverSource>): List<DriverSource> =
+        sources.filter { it.enabled }
+
     fun isDriverAsset(name: String): Boolean {
         val lower = name.lowercase()
         return lower.endsWith(".zip") || lower.endsWith(".adpkg") || lower.endsWith(".adpkg.zip")

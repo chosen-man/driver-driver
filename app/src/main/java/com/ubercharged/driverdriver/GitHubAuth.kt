@@ -13,6 +13,7 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import kotlinx.coroutines.delay
 
 class GitHubAuthStore(context: Context) {
     private val prefs = context.getSharedPreferences("driver_driver_auth", Context.MODE_PRIVATE)
@@ -77,11 +78,11 @@ class GitHubDeviceAuth(private val clientId: String) {
         )
     }
 
-    fun awaitToken(code: GitHubDeviceCode): String {
+    suspend fun awaitToken(code: GitHubDeviceCode): String {
         val deadline = System.currentTimeMillis() + code.expiresIn * 1000L
         var interval = code.interval.coerceAtLeast(5)
         while (System.currentTimeMillis() < deadline) {
-            Thread.sleep(interval * 1000L)
+            delay(interval * 1000L)
             val json = post(
                 "https://github.com/login/oauth/access_token",
                 mapOf(

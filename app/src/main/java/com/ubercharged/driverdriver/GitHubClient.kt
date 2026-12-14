@@ -5,12 +5,19 @@ import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
 
 class GitHubClient(private val accessToken: String? = null, context: android.content.Context? = null) {
     private val cache = context?.applicationContext?.getSharedPreferences("catalog_cache", android.content.Context.MODE_PRIVATE)
-    private val staleResponses = mutableListOf<String>()
     private var cachedOnly = false
     data class Response(val body: String, val rateLimitRemaining: Int?)
+    private data class SourceResult(
+        val source: DriverSource,
+        val releases: List<DriverRelease>,
+        val rateLimitRemaining: Int?,
+        val failure: String?,
+    )
 
     fun loadSavedCatalog(sources: List<DriverSource>): CatalogSnapshot {
         cachedOnly = true
@@ -18,43 +25,55 @@ class GitHubClient(private val accessToken: String? = null, context: android.con
     }
 
     fun loadCatalog(sources: List<DriverSource>): CatalogSnapshot {
-        var remaining: Int? = null
-        val hydrated = mutableListOf<DriverSource>()
-        val releases = mutableListOf<DriverRelease>()
-        val failures = mutableMapOf<String, String>()
-
-        sources.forEach { source ->
-            var hydratedSource = source
-            staleResponses.clear()
-            try {
-                val repoResponse = get("https://api.github.com/repos/${source.repo}")
-                remaining = repoResponse.rateLimitRemaining ?: remaining
-                val repoJson = JSONObject(repoResponse.body)
-                val actualName = repoJson.optJSONObject("owner")?.optString("login")
-                    ?.ifBlank { source.displayName } ?: source.displayName
-                val sourceWithStars = source.copy(
-                    displayName = if (source.custom) actualName else source.displayName,
-                    description = repoJson.optString("description").ifBlank { source.description },
-                    stars = repoJson.optInt("stargazers_count"),
-                )
-                hydratedSource = sourceWithStars
-
-                val releaseResponse = get("https://api.github.com/repos/${source.repo}/releases?per_page=6")
-                remaining = releaseResponse.rateLimitRemaining ?: remaining
-                releases += parseReleases(sourceWithStars, JSONArray(releaseResponse.body))
-                if (staleResponses.isNotEmpty()) failures[source.repo] = "Showing saved releases: ${staleResponses.first()}"
-            } catch (error: Exception) {
-                failures[source.repo] = error.message ?: "Could not load releases"
-            }
-            hydrated += hydratedSource
+        val executor = Executors.newFixedThreadPool(minOf(MAX_PARALLEL_SOURCES, sources.size).coerceAtLeast(1))
+        val results = try {
+            executor.invokeAll(sources.map { source ->
+                Callable { loadSource(source) }
+            }).map { it.get() }
+        } finally {
+            executor.shutdownNow()
         }
-
         return CatalogSnapshot(
-            sources = hydrated.sortedByDescending { it.stars },
-            releases = releases.sortedByDescending { it.publishedAt },
-            rateLimitRemaining = remaining,
-            failures = failures,
+            sources = results.map { it.source }.sortedByDescending { it.stars },
+            releases = results.flatMap { it.releases }.sortedByDescending { it.publishedAt },
+            rateLimitRemaining = results.mapNotNull { it.rateLimitRemaining }.lastOrNull(),
+            failures = results.mapNotNull { result ->
+                result.failure?.let { result.source.repo to it }
+            }.toMap(),
         )
+    }
+
+    private fun loadSource(source: DriverSource): SourceResult {
+        var remaining: Int? = null
+        var hydrated = source
+        val staleResponses = mutableListOf<String>()
+        val releases = mutableListOf<DriverRelease>()
+        var failure: String? = null
+        try {
+            val repoResponse = get("https://api.github.com/repos/${source.repo}", staleResponses)
+            remaining = repoResponse.rateLimitRemaining ?: remaining
+            val repoJson = JSONObject(repoResponse.body)
+            val actualName = repoJson.optJSONObject("owner")?.optString("login")
+                ?.ifBlank { source.displayName } ?: source.displayName
+            hydrated = source.copy(
+                displayName = if (source.custom) actualName else source.displayName,
+                description = repoJson.optString("description").ifBlank { source.description },
+                stars = repoJson.optInt("stargazers_count"),
+            )
+
+            val releaseResponse = get(
+                "https://api.github.com/repos/${source.repo}/releases?per_page=6",
+                staleResponses,
+            )
+            remaining = releaseResponse.rateLimitRemaining ?: remaining
+            releases += parseReleases(hydrated, JSONArray(releaseResponse.body))
+            if (staleResponses.isNotEmpty()) {
+                failure = "Showing saved releases: ${staleResponses.first()}"
+            }
+        } catch (error: Exception) {
+            failure = error.message ?: "Could not load releases"
+        }
+        return SourceResult(hydrated, releases, remaining, failure)
     }
 
     fun loadLatestAssets(repo: String): List<DriverAsset> {
@@ -113,12 +132,14 @@ class GitHubClient(private val accessToken: String? = null, context: android.con
                     downloadUrl = asset.optString("browser_download_url"),
                     sizeBytes = asset.optLong("size"),
                     downloadCount = asset.optInt("download_count"),
+                    sha256 = asset.optString("digest").takeIf { it.startsWith("sha256:") }
+                        ?.removePrefix("sha256:"),
                 )
             )
         }
     }
 
-    private fun get(url: String): Response {
+    private fun get(url: String, staleResponses: MutableList<String> = mutableListOf()): Response {
         if (cachedOnly) return Response(cache?.getString("body:$url", null) ?: error("Not cached"), null)
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
@@ -156,5 +177,8 @@ class GitHubClient(private val accessToken: String? = null, context: android.con
         }
     }
 
-    companion object { private const val USER_AGENT = "DriverDriver-Android/0.8" }
+    companion object {
+        private const val USER_AGENT = "DriverDriver-Android/0.8"
+        private const val MAX_PARALLEL_SOURCES = 4
+    }
 }

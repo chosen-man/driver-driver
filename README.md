@@ -9,7 +9,7 @@ Driver Driver is a handheld-first Android app for discovering and downloading em
 - **New app mark:** a custom stepped DD monogram, used consistently in the app, launcher and splash screen.
 - **My drivers:** save releases for later, keep downloaded files together, record the games and emulator you tested, and mark a driver as known good or problematic. Search by game, filename, creator or notes.
 - **Games:** search EmuReady's public community reports, view hardware and emulator settings, filter by the same GPU, and open the original report. If a report names an exact archive in the loaded GitHub catalog, download it directly. Older or ambiguous versions are left unmatched.
-- **Better downloads:** byte progress, cancellation, file-size validation, and Open / share for saved files. Files with colliding names and different sizes are preserved.
+- **Better downloads:** byte progress, cancellation, file-size validation, optional GitHub-published SHA-256 verification, and Open / share for saved files. Files with colliding names and different sizes are preserved.
 - **Better browsing:** dedicated tabs, collapsible setup, release notes, stable-only filtering, immediate saved-catalog browsing and visible errors for individual sources. Refreshes use GitHub's conditional requests.
 - **Background updates:** respect stable-release and GPU filters, optionally wait for an unmetered connection, save successful downloads to My drivers, and show the last update result in Settings.
 
@@ -17,7 +17,7 @@ Game reports are community observations, not guarantees of compatibility. Matchi
 
 The Games tab sends search text and selected game/report IDs to EmuReady only when requested. It uses their [public integration API](https://www.emuready.com/docs/api/reference), caches responses briefly in memory, and never sends your GitHub token, local notes, or driver library. Read [EmuReady's privacy policy](https://www.emuready.com/privacy). No EmuReady login is required for browsing.
 
-Notes are stored locally and survive app upgrades. Uninstalling Driver Driver removes its local notes. Forgetting a library entry does not delete the driver archive from your chosen folder. Files downloaded before 0.8.0 can be added to the library by downloading them again; their existing files are reused when the size matches.
+Notes are stored locally and survive app upgrades. Export or import the My drivers library as JSON from its tab; imports merge with the existing library and preserve current entries when archive URLs collide. Imports can also recover a library that could not be read. Exports include saved file references, but these may not work on another device. Uninstalling Driver Driver removes its local notes. Forgetting a library entry does not delete the driver archive from your chosen folder. Files downloaded before 0.8.0 can be added to the library by downloading them again; their existing files are reused when the size matches.
 
 ## Features
 
@@ -31,6 +31,7 @@ Notes are stored locally and survive app upgrades. Uninstalling Driver Driver re
 - Keeps driver archives byte-for-byte as published; it never unpacks or injects them into an emulator.
 - Can check selected sources every 12 hours and download new latest-release assets over a connected network.
 - Detects the device GPU family and enables `Recommended for your device` by default.
+- Lets users override automatic Adreno 6xx/7xx/8xx detection when the device is misidentified.
 - Offers an optional, off-by-default `Show most recent only` filter.
 - Supports GitHub OAuth device sign-in for an authenticated API allowance; access tokens are encrypted with Android Keystore.
 - Includes a coffee-cup `Buy me a coffee` button linked to the configured PayPal donation page.

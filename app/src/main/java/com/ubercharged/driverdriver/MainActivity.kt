@@ -96,6 +96,15 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.DecimalFormat
 import java.time.Instant
 import java.time.ZoneId
@@ -105,9 +114,12 @@ class MainActivity : ComponentActivity() {
     private lateinit var preferences: AppPreferences
     private lateinit var authStore: GitHubAuthStore
     private lateinit var deviceProfile: DeviceProfile
+    private lateinit var detectedDeviceProfile: DeviceProfile
     private var uiState by mutableStateOf(DriverUiState())
     private lateinit var library: DriverLibrary
     private val cancellations = ConcurrentHashMap<String, AtomicBoolean>()
+    private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var authJob: Job? = null
     private var selectedTab by mutableStateOf("Drivers")
     private var editingDriver by mutableStateOf<SavedDriver?>(null)
     private var releaseDetails by mutableStateOf<DriverRelease?>(null)
@@ -118,7 +130,8 @@ class MainActivity : ComponentActivity() {
         library = DriverLibrary(this)
         preferences.enableNewCuratedSources()
         authStore = GitHubAuthStore(this)
-        deviceProfile = DeviceAdvisor.detect()
+        detectedDeviceProfile = DeviceProfile("Detecting device…", null)
+        deviceProfile = DeviceAdvisor.withOverride(detectedDeviceProfile, preferences.gpuGenerationOverride)
         uiState = uiState.copy(
             destinationName = preferences.destinationName,
             autoUpdate = preferences.autoUpdate,
@@ -134,9 +147,15 @@ class MainActivity : ComponentActivity() {
             wifiOnly = preferences.wifiOnly,
             library = library.all(),
             lastChecked = preferences.lastCatalogCheck,
+            message = library.error(),
         )
         setContent {
             DriverDriverTheme(uiState.themeMode, uiState.accentColor, uiState.ramboMode) { DriverDriverScreen() }
+        }
+        activityScope.launch {
+            detectedDeviceProfile = withContext(Dispatchers.Default) { DeviceAdvisor.detect() }
+            deviceProfile = DeviceAdvisor.withOverride(detectedDeviceProfile, preferences.gpuGenerationOverride)
+            uiState = uiState.copy(deviceProfile = deviceProfile.label)
         }
         refreshCatalog()
     }
@@ -157,36 +176,61 @@ class MainActivity : ComponentActivity() {
     private fun refreshCatalog() {
         if (uiState.loadingState == LoadingState.LOADING) return
         uiState = uiState.copy(loadingState = LoadingState.LOADING, message = null)
-        Thread {
+        activityScope.launch {
+            val configured = allConfiguredSources()
+            val enabledSources = DriverCatalog.enabledSources(configured)
+            val requestRepos = enabledSources.map { it.repo }.toSet()
             try {
-                val client = GitHubClient(authStore.token(), this)
-                val configured = allConfiguredSources()
-                val saved = client.loadSavedCatalog(configured)
-                if (saved.releases.isNotEmpty()) runOnUiThread {
-                    if (uiState.releases.isEmpty()) uiState = uiState.copy(sources = saved.sources.map { it.copy(enabled = it.repo in preferences.enabledRepos) }, releases = saved.releases)
+                val client = GitHubClient(authStore.token(), this@MainActivity)
+                val saved = withContext(Dispatchers.IO) {
+                    client.loadSavedCatalog(enabledSources)
                 }
-                val snapshot = client.loadCatalog(configured)
+                if (saved.releases.isNotEmpty() && uiState.releases.isEmpty()) {
+                    uiState = uiState.copy(
+                        sources = mergeSources(configured, saved.sources),
+                        releases = saved.releases,
+                    )
+                }
+                val snapshot = withContext(Dispatchers.IO) {
+                    client.loadCatalog(enabledSources)
+                }
                 if (snapshot.failures.isEmpty()) preferences.lastCatalogCheck = Instant.now().toString()
-                runOnUiThread {
-                    uiState = uiState.copy(
-                        loadingState = LoadingState.READY,
-                        sources = snapshot.sources.map { it.copy(enabled = it.repo in preferences.enabledRepos) },
-                        releases = snapshot.releases,
-                        rateLimitRemaining = snapshot.rateLimitRemaining,
-                        sourceErrors = snapshot.failures,
-                        lastChecked = preferences.lastCatalogCheck,
-                    )
-                }
+                uiState = uiState.copy(
+                    loadingState = LoadingState.READY,
+                    sources = mergeSources(configured, snapshot.sources),
+                    releases = snapshot.releases,
+                    rateLimitRemaining = snapshot.rateLimitRemaining,
+                    sourceErrors = snapshot.failures,
+                    lastChecked = preferences.lastCatalogCheck,
+                )
             } catch (error: Exception) {
-                runOnUiThread {
-                    uiState = uiState.copy(
-                        loadingState = LoadingState.ERROR,
-                        sources = allConfiguredSources(),
-                        message = error.message ?: "Could not reach GitHub",
-                    )
-                }
+                if (error is CancellationException) throw error
+                uiState = uiState.copy(
+                    loadingState = LoadingState.ERROR,
+                    sources = allConfiguredSources(),
+                    message = error.message ?: "Could not reach GitHub",
+                )
+            } finally {
+                if (isActive) refreshIfEnabledSourcesChanged(requestRepos)
             }
-        }.start()
+        }
+    }
+
+    private fun mergeSources(
+        configured: List<DriverSource>,
+        hydrated: List<DriverSource>,
+    ): List<DriverSource> {
+        val hydratedByRepo = hydrated.associateBy { it.repo }
+        val previousByRepo = uiState.sources.associateBy { it.repo }
+        return configured.map { source ->
+            (hydratedByRepo[source.repo] ?: previousByRepo[source.repo] ?: source)
+                .copy(enabled = source.enabled)
+        }
+    }
+
+    private fun refreshIfEnabledSourcesChanged(requestRepos: Set<String>) {
+        val currentRepos = DriverCatalog.enabledSources(allConfiguredSources()).map { it.repo }.toSet()
+        if (currentRepos != requestRepos) refreshCatalog()
     }
 
     private fun useDestination(uri: Uri) {
@@ -225,6 +269,7 @@ class MainActivity : ComponentActivity() {
         uiState = uiState.copy(
             sources = uiState.sources.map { if (it.repo == source.repo) it.copy(enabled = it.repo in enabled) else it },
         )
+        refreshCatalog()
     }
 
     private fun addCustomSource(repo: String): Boolean {
@@ -252,35 +297,40 @@ class MainActivity : ComponentActivity() {
             downloadingUrls = uiState.downloadingUrls + asset.downloadUrl,
             message = if (uiState.ramboMode) "Acquiring ${asset.name}… stay frosty." else "Downloading ${asset.name}…",
         )
-        Thread {
+        activityScope.launch {
             try {
-                val savedName = DriverDownloader(this, GitHubClient(authStore.token()))
-                    .download(destination, creator, asset, cancelled = { cancel.get() }, progress = { bytes ->
+                val savedName = withContext(Dispatchers.IO) {
+                    DriverDownloader(this@MainActivity, GitHubClient(authStore.token()))
+                    .download(
+                        destination,
+                        creator,
+                        asset,
+                        cancelled = { cancel.get() || !isActive },
+                        progress = { bytes ->
                         runOnUiThread { uiState = uiState.copy(downloadProgress = uiState.downloadProgress + (asset.downloadUrl to bytes)) }
-                    })
+                        },
+                    )
+                }
                 preferences.markDownloaded(asset.downloadUrl)
                 library.save(SavedDriver(asset, creator, releaseTitle, releaseUrl, savedName.uri, Instant.now().toString()), keepNotes = true)
-                runOnUiThread {
-                    uiState = uiState.copy(
-                        downloadingUrls = uiState.downloadingUrls - asset.downloadUrl,
-                        downloadedUrls = preferences.downloadedUrls,
-                        library = library.all(),
-                        downloadProgress = uiState.downloadProgress - asset.downloadUrl,
-                        message = "${savedName.path} is ready. Find it in My drivers.",
-                    )
-                }
+                uiState = uiState.copy(
+                    downloadingUrls = uiState.downloadingUrls - asset.downloadUrl,
+                    downloadedUrls = preferences.downloadedUrls,
+                    library = library.all(),
+                    downloadProgress = uiState.downloadProgress - asset.downloadUrl,
+                    message = "${savedName.path} is ready. Find it in My drivers.",
+                )
             } catch (error: Exception) {
-                runOnUiThread {
-                    uiState = uiState.copy(
-                        downloadingUrls = uiState.downloadingUrls - asset.downloadUrl,
-                        downloadProgress = uiState.downloadProgress - asset.downloadUrl,
-                        message = error.message ?: "Download failed",
-                    )
-                }
+                if (error is CancellationException) throw error
+                uiState = uiState.copy(
+                    downloadingUrls = uiState.downloadingUrls - asset.downloadUrl,
+                    downloadProgress = uiState.downloadProgress - asset.downloadUrl,
+                    message = error.message ?: "Download failed",
+                )
             } finally {
                 cancellations.remove(asset.downloadUrl)
             }
-        }.start()
+        }
     }
 
     override fun onResume() {
@@ -290,6 +340,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         cancellations.values.forEach { it.set(true) }
+        activityScope.cancel()
         super.onDestroy()
     }
 
@@ -318,6 +369,12 @@ class MainActivity : ComponentActivity() {
         uiState = uiState.copy(mostRecentOnly = enabled)
     }
 
+    private fun setGpuGenerationOverride(generation: Int?) {
+        preferences.gpuGenerationOverride = generation
+        deviceProfile = DeviceAdvisor.withOverride(detectedDeviceProfile, generation)
+        uiState = uiState.copy(deviceProfile = deviceProfile.label)
+    }
+
     private fun beginGitHubSignIn() {
         if (BuildConfig.GITHUB_CLIENT_ID.isBlank()) {
             uiState = uiState.copy(message = "GitHub sign-in is ready, but this build needs its public OAuth client ID.")
@@ -325,39 +382,49 @@ class MainActivity : ComponentActivity() {
         }
         if (uiState.githubAuthBusy) return
         uiState = uiState.copy(githubAuthBusy = true, message = "Requesting a GitHub sign-in code…")
-        Thread {
+        authJob = activityScope.launch {
             try {
                 val auth = GitHubDeviceAuth(BuildConfig.GITHUB_CLIENT_ID)
-                val code = auth.begin()
-                runOnUiThread {
-                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText("GitHub device code", code.userCode))
-                    uiState = uiState.copy(githubDeviceCode = code, message = "Code copied. Authorize Driver Driver in GitHub.")
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(code.verificationUri)))
-                }
-                val token = auth.awaitToken(code)
-                val user = auth.loadUser(token)
+                val code = withContext(Dispatchers.IO) { auth.begin() }
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("GitHub device code", code.userCode))
+                uiState = uiState.copy(
+                    githubDeviceCode = code,
+                    message = "Code copied. Authorize Driver Driver in GitHub.",
+                )
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(code.verificationUri)))
+                val token = withContext(Dispatchers.IO) { auth.awaitToken(code) }
+                val user = withContext(Dispatchers.IO) { auth.loadUser(token) }
                 authStore.saveToken(token)
                 authStore.userName = user
-                runOnUiThread {
-                    uiState = uiState.copy(
-                        githubUser = user,
-                        githubAuthBusy = false,
-                        githubDeviceCode = null,
-                        message = "Signed in as @$user. GitHub API requests now use your authenticated allowance.",
-                    )
-                    refreshCatalog()
-                }
+                uiState = uiState.copy(
+                    githubUser = user,
+                    githubAuthBusy = false,
+                    githubDeviceCode = null,
+                    message = "Signed in as @$user. GitHub API requests now use your authenticated allowance.",
+                )
+                authJob = null
+                refreshCatalog()
             } catch (error: Exception) {
-                runOnUiThread {
-                    uiState = uiState.copy(
-                        githubAuthBusy = false,
-                        githubDeviceCode = null,
-                        message = error.message ?: "GitHub sign-in failed.",
-                    )
-                }
+                if (error is CancellationException) throw error
+                uiState = uiState.copy(
+                    githubAuthBusy = false,
+                    githubDeviceCode = null,
+                    message = error.message ?: "GitHub sign-in failed.",
+                )
+                authJob = null
             }
-        }.start()
+        }
+    }
+
+    private fun cancelGitHubSignIn() {
+        authJob?.cancel()
+        authJob = null
+        uiState = uiState.copy(
+            githubAuthBusy = false,
+            githubDeviceCode = null,
+            message = "GitHub sign-in cancelled.",
+        )
     }
 
     private fun signOutGitHub() {
@@ -396,6 +463,17 @@ class MainActivity : ComponentActivity() {
         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://chosenman.studio")))
     }
 
+    private fun saveLibraryEntry(entry: SavedDriver, keepNotes: Boolean = false): Boolean {
+        try {
+            library.save(entry, keepNotes)
+            uiState = uiState.copy(library = library.all(), message = "Saved to My drivers")
+            return true
+        } catch (error: Exception) {
+            uiState = uiState.copy(message = error.message ?: "Could not update My drivers")
+            return false
+        }
+    }
+
     @Composable
     private fun DriverDriverScreen() {
         var showAddSource by remember { mutableStateOf(false) }
@@ -407,6 +485,29 @@ class MainActivity : ComponentActivity() {
         }
         val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
             if (uri != null) useDestination(uri)
+        }
+        val exportLibrary = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+            if (uri != null) try {
+                contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(library.exportJson()) }
+                    ?: error("Could not open the selected export file")
+                uiState = uiState.copy(message = "My drivers exported.")
+            } catch (error: Exception) {
+                uiState = uiState.copy(message = error.message ?: "Could not export My drivers")
+            }
+        }
+        val importLibrary = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) try {
+                val json = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    ?: error("Could not open the selected library file")
+                val recovered = library.importJson(json)
+                uiState = uiState.copy(
+                    library = library.all(),
+                    message = if (recovered) "Saved library recovered from the import."
+                    else "My drivers imported and merged.",
+                )
+            } catch (error: Exception) {
+                uiState = uiState.copy(message = error.message ?: "Could not import My drivers")
+            }
         }
 
         Scaffold(containerColor = Ink, topBar = {
@@ -443,7 +544,10 @@ class MainActivity : ComponentActivity() {
                 if (uiState.ramboMode) RamboBackdrop(Modifier.matchParentSize())
                 val wide = maxWidth >= 840.dp
                 if (selectedTab == "My drivers") {
-                    LibraryScreen()
+                    LibraryScreen(
+                        onExport = { exportLibrary.launch("driver-driver-library.json") },
+                        onImport = { importLibrary.launch(arrayOf("application/json", "text/json")) },
+                    )
                 } else if (selectedTab == "Games") {
                     GameReportsScreen(deviceProfile.label, uiState.releases, onDownload = { release, asset ->
                         download(release.sourceRepo.substringBefore('/'), asset, release.title, release.htmlUrl)
@@ -479,9 +583,7 @@ class MainActivity : ComponentActivity() {
 
         editingDriver?.let { entry ->
             DriverNotesDialog(entry, onDismiss = { editingDriver = null }, onSave = {
-                library.save(it)
-                uiState = uiState.copy(library = library.all())
-                editingDriver = null
+                if (saveLibraryEntry(it)) editingDriver = null
             })
         }
         releaseDetails?.let { release ->
@@ -513,7 +615,7 @@ class MainActivity : ComponentActivity() {
         }
 
         uiState.githubDeviceCode?.let { code ->
-            GitHubCodeDialog(code, onDismiss = { uiState = uiState.copy(githubDeviceCode = null) })
+            GitHubCodeDialog(code, onDismiss = ::cancelGitHubSignIn)
         }
 
 
@@ -571,7 +673,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                uiState.sources.take(6).forEach { SourceToggle(it) }
+                uiState.sources.forEach { SourceToggle(it) }
             }
             Spacer(Modifier.height(12.dp))
             Text(
@@ -881,7 +983,9 @@ class MainActivity : ComponentActivity() {
             }
             ToggleSetting(
                 title = if (uiState.ramboMode) "Recommended loadout" else "Recommended for your device",
-                detail = uiState.deviceProfile,
+                detail = if (deviceProfile.adrenoGeneration == null) {
+                    "${uiState.deviceProfile} • GPU unknown; showing all"
+                } else uiState.deviceProfile,
                 checked = uiState.recommendedOnly,
                 onCheckedChange = ::setRecommendedOnly,
             )
@@ -1018,8 +1122,16 @@ class MainActivity : ComponentActivity() {
                     TextButton(onClick = { cancellations[asset.downloadUrl]?.set(true) }) { Text("Cancel") }
                 }
                 TextButton(onClick = {
-                    library.save(SavedDriver(asset, release.sourceRepo.substringBefore('/'), release.title, release.htmlUrl, savedAt = Instant.now().toString()), keepNotes = true)
-                    uiState = uiState.copy(library = library.all(), message = "Saved to My drivers")
+                    saveLibraryEntry(
+                        SavedDriver(
+                            asset,
+                            release.sourceRepo.substringBefore('/'),
+                            release.title,
+                            release.htmlUrl,
+                            savedAt = Instant.now().toString(),
+                        ),
+                        keepNotes = true,
+                    )
                 }) { Text(if (uiState.library.any { it.asset.downloadUrl == asset.downloadUrl }) "Saved" else "Save for later") }
             }
             Spacer(Modifier.width(10.dp))
@@ -1224,6 +1336,32 @@ class MainActivity : ComponentActivity() {
                         Text(preferences.lastUpdateSummary ?: "No background update has run yet.", color = Muted, fontSize = 12.sp)
                     }
                     item {
+                        Text("DEVICE MATCHING", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Override automatic GPU detection when it is incorrect. Unknown GPUs show all archives.",
+                            color = Muted,
+                            fontSize = 12.sp,
+                        )
+                        (listOf(null, 6, 7, 8)).forEach { generation ->
+                            val label = when (generation) {
+                                null -> "Automatic (${detectedDeviceProfile.label})"
+                                else -> "Adreno ${generation}xx"
+                            }
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .clickable { setGpuGenerationOverride(generation) }
+                                    .padding(vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(
+                                    selected = preferences.gpuGenerationOverride == generation,
+                                    onClick = { setGpuGenerationOverride(generation) },
+                                )
+                                Text(label, color = OnSurface)
+                            }
+                        }
+                    }
+                    item {
                         Text("CUSTOM SOURCES", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         uiState.sources.filter { it.custom }.forEach { source ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1232,6 +1370,7 @@ class MainActivity : ComponentActivity() {
                                     preferences.customRepos = preferences.customRepos - source.repo
                                     preferences.enabledRepos = preferences.enabledRepos - source.repo
                                     uiState = uiState.copy(sources = allConfiguredSources())
+                                    refreshCatalog()
                                 }) { Text("Remove") }
                             }
                         }
@@ -1316,7 +1455,7 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun LibraryScreen() {
+    private fun LibraryScreen(onExport: () -> Unit, onImport: () -> Unit) {
         var query by rememberSaveable { mutableStateOf("") }
         var knownGoodOnly by rememberSaveable { mutableStateOf(false) }
         val entries = uiState.library.filter {
@@ -1327,6 +1466,11 @@ class MainActivity : ComponentActivity() {
             item {
                 Text("My drivers", color = OnSurface, fontSize = 28.sp, fontWeight = FontWeight.Bold)
                 Text("Keep the drivers that work, and remember which games you tested. Notes stay on this device.", color = Muted)
+                library.error()?.let { Text(it, color = Warning, fontSize = 12.sp) }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onExport, enabled = library.error() == null) { Text("Export library") }
+                    OutlinedButton(onClick = onImport) { Text("Import / merge") }
+                }
             }
             item {
                 OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search drivers, games or notes") }, singleLine = true)

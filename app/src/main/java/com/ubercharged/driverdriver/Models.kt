@@ -15,6 +15,7 @@ data class DriverAsset(
     val downloadUrl: String,
     val sizeBytes: Long,
     val downloadCount: Int,
+    val sha256: String? = null,
 )
 
 data class DriverRelease(

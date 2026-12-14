@@ -6,6 +6,11 @@ import javax.microedition.khronos.egl.EGL10
 data class DeviceProfile(val label: String, val adrenoGeneration: Int?)
 
 object DeviceAdvisor {
+    fun withOverride(detected: DeviceProfile, adrenoGeneration: Int?): DeviceProfile =
+        adrenoGeneration?.takeIf { it in 6..8 }
+            ?.let { DeviceProfile("Adreno ${it}xx (manual)", it) }
+            ?: detected
+
     fun detect(): DeviceProfile {
         val soc = if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL else null
         val renderer = detectGlRenderer()

@@ -26,6 +26,33 @@ class DriverUpdateTest {
         }
     }
 
+    @Test fun transferChecksPublishedSha256WhenAvailable() {
+        val bytes = byteArrayOf(1, 2, 3, 4)
+        val expected = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(bytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        assertEquals(
+            4L,
+            DownloadTransfer.copy(
+                ByteArrayInputStream(bytes),
+                ByteArrayOutputStream(),
+                4,
+                { false },
+                {},
+                expected,
+            ),
+        )
+        assertThrows(IllegalStateException::class.java) {
+            DownloadTransfer.copy(
+                ByteArrayInputStream(bytes),
+                ByteArrayOutputStream(),
+                4,
+                { false },
+                {},
+                "0".repeat(64),
+            )
+        }
+    }
+
     @Test fun cancellationStopsBeforeWriting() {
         val output = ByteArrayOutputStream()
         assertThrows(InterruptedIOException::class.java) {
@@ -35,10 +62,32 @@ class DriverUpdateTest {
     }
 
     @Test fun localNotesAndDocumentUriRoundTrip() {
-        val entry = SavedDriver(asset, "Creator", "Release", "https://github.com", "content://provider/file", "now",
+        val entry = SavedDriver(asset.copy(sha256 = "0123456789abcdef"), "Creator", "Release", "https://github.com", "content://provider/file", "now",
             "Mario & Zelda", "Eden 0.2", "Works at 1x\nAvoid 2x", DriverVerdict.WORKS)
         assertEquals(entry, DriverLibrary.decode(DriverLibrary.encode(entry)))
         assertNull(DriverLibrary.decode(DriverLibrary.encode(entry.copy(documentUri = null))).documentUri)
+    }
+
+    @Test fun libraryExportRoundTripsAndRejectsUnsupportedVersions() {
+        val entry = SavedDriver(asset, "Creator", "Release", "https://github.com", savedAt = "now", game = "Game")
+        val json = org.json.JSONObject()
+            .put("version", 1)
+            .put("entries", org.json.JSONArray().put(DriverLibrary.encode(entry)))
+            .toString()
+        assertEquals(listOf(entry), DriverLibrary.decodeExport(json))
+        assertThrows(IllegalStateException::class.java) {
+            DriverLibrary.decodeExport("""{"version":2,"entries":[]}""")
+        }
+    }
+
+    @Test fun libraryImportMergeKeepsExistingNotesForDuplicateArchives() {
+        val existing = SavedDriver(asset, "Creator", "Release", "https://github.com", notes = "Keep this")
+        val imported = existing.copy(notes = "Imported replacement")
+        val additional = existing.copy(asset = asset.copy(id = 2, downloadUrl = "https://example.test/other.zip"))
+        val merged = DriverLibrary.mergeEntries(listOf(existing), listOf(imported, additional))
+        assertEquals(2, merged.size)
+        assertEquals("Keep this", merged.first().notes)
+        assertEquals(additional.asset.downloadUrl, merged.last().asset.downloadUrl)
     }
 
     @Test fun onlyMatchesAnExplicitFilename() {

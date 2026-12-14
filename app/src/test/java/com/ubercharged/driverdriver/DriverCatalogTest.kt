@@ -29,6 +29,14 @@ class DriverCatalogTest {
         assertTrue(DriverCatalog.curated.any { it.repo == "nihui/mesa-turnip-android-driver" })
     }
 
+    @Test fun catalogRequestsOnlyEnabledSources() {
+        val sources = listOf(
+            DriverSource("creator/one", "One", "", enabled = true),
+            DriverSource("creator/two", "Two", "", enabled = false),
+        )
+        assertEquals(listOf("creator/one"), DriverCatalog.enabledSources(sources).map { it.repo })
+    }
+
     @Test fun recommendationsRespectExplicitGpuGeneration() {
         val a8Only = DriverRelease(
             sourceRepo = "creator/drivers",
@@ -42,5 +50,16 @@ class DriverCatalogTest {
         )
         assertFalse(DeviceAdvisor.isRecommended(a8Only, DeviceProfile("Adreno 740", 7)))
         assertTrue(DeviceAdvisor.isRecommended(a8Only.copy(title = "Unified A7XX A8XX", assets = listOf(a8Only.assets.first().copy(name = "unified.zip"))), DeviceProfile("Adreno 740", 7)))
+    }
+
+    @Test fun gpuOverrideReplacesDetectedGeneration() {
+        assertEquals(
+            DeviceProfile("Adreno 8xx (manual)", 8),
+            DeviceAdvisor.withOverride(DeviceProfile("Adreno 740", 7), 8),
+        )
+        assertEquals(
+            DeviceProfile("Unknown", null),
+            DeviceAdvisor.withOverride(DeviceProfile("Unknown", null), 5),
+        )
     }
 }
