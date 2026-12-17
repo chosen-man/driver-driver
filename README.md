@@ -4,9 +4,7 @@ Driver Driver is a handheld-first Android app for discovering and downloading em
 
 [Download the latest APK](https://github.com/chosen-man/driver-driver/releases/latest)
 
-## 0.9.0 release candidate
-
-The download link above points to the published version. These changes are in the 0.9.0 development build.
+## New in 0.9.0
 
 - The new DD mark and compact landscape header leave more room for the first driver. Use **Creators** to toggle repositories and **+** to add one. **Older releases** expands the search up to 96 releases per enabled source.
 - Compare two releases by selecting **Compare** on one and **Compare now** on another. Check the creator's notes before using an archive. Filtering out GitHub prereleases follows the creator's label.
@@ -55,7 +53,7 @@ Notes are stored locally and survive app upgrades. Export or import the My drive
 - Creates one folder per GitHub creator inside the user-selected destination and keeps each creator's downloads together.
 - Includes an in-app driver guide explaining why custom drivers exist, how to install one, and how to recover safely when one causes crashes or rendering problems.
 - Offers Auto, Light, and Dark appearance modes plus Lime, Cyan, Violet, Amber, and Coral highlight colors.
-- Includes an optional Rambo Mode with an panoramic jungle artwork, a field patch and a shortcut to your pinned files.
+- Includes an optional Rambo Mode with panoramic jungle artwork, a field patch and a shortcut to your pinned files.
 - Credits Chosen Man Studio in the app footer and links to `https://chosenman.studio`.
 - Writes through a `.download` file and verifies the published byte count before finalizing a file.
 
