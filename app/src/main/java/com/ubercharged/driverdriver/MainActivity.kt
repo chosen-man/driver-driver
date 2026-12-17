@@ -144,6 +144,7 @@ class MainActivity : ComponentActivity() {
     }
     private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var authJob: Job? = null
+    private var pinnedOnly by mutableStateOf(false)
     private var selectedTab by mutableStateOf("Drivers")
     private val session by viewModels<GameSession>()
     private var editingDriver: SavedDriver?
@@ -473,7 +474,7 @@ class MainActivity : ComponentActivity() {
         preferences.ramboMode = enabled
         uiState = uiState.copy(
             ramboMode = enabled,
-            message = if (enabled) "“They drew first blood, not me.”" else "Rambo Mode stood down.",
+
         )
     }
 
@@ -567,16 +568,20 @@ class MainActivity : ComponentActivity() {
                 dismissButton={ TextButton(onClick={pendingImport=null}) { Text("Cancel") } })
         }
 
-        Scaffold(containerColor = Ink, topBar = {
-            Column(Modifier.background(Panel).padding(horizontal = 16.dp, vertical = 8.dp)) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+        val fieldRail = maxWidth>=680.dp && maxWidth>maxHeight
+        if(uiState.ramboMode) FieldBackground(Modifier.matchParentSize(), fieldRail)
+        Scaffold(containerColor = if(uiState.ramboMode) Color.Transparent else Ink, topBar = {
+            Box(Modifier.background(if(uiState.ramboMode) Color(0xAC0D0F0B) else Panel)) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 val landscape=androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp>=680
                 @Composable fun Tabs(modifier:Modifier) {
                     Row(modifier) {
                         listOf("Drivers","My drivers","Games").forEach { tab ->
                             val active=selectedTab==tab
                             Column(Modifier.weight(1f).selectable(active,role=Role.Tab,onClick={selectedTab=tab}).heightIn(min=48.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-                                Text(tab,Modifier.padding(vertical=11.dp),color=if(active) Accent else Muted,fontWeight=FontWeight.Bold)
-                                if(active) Box(Modifier.width(42.dp).height(3.dp).background(Accent))
+                                Text(if(uiState.ramboMode) tab.uppercase() else tab,Modifier.padding(vertical=11.dp),fontSize=if(uiState.ramboMode) 14.sp else 16.sp,color=if(active) Accent else if(uiState.ramboMode) OnSurface else Muted,fontWeight=FontWeight.Bold)
+                                if(active) Box(Modifier.width(48.dp).height(3.dp).background(if(uiState.ramboMode) Color(0xFFFF482A) else Accent))
                             }
                         }
                     }
@@ -600,6 +605,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+            }
         }, bottomBar = {
             Column(Modifier.background(Panel).padding(horizontal=16.dp)) {
                 if (uiState.downloadingUrls.isNotEmpty()) {
@@ -612,15 +618,27 @@ class MainActivity : ComponentActivity() {
             }
         }) { padding ->
             BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
-                if (uiState.ramboMode) RamboBackdrop(Modifier.matchParentSize())
-                val wide = maxWidth >= 840.dp
+                val field = uiState.ramboMode
+                val rail = field && fieldRail
+                val wide = !field && maxWidth >= 840.dp
+                val pins = uiState.library.count { it.pinned }
+                val showPins: () -> Unit = { selectedTab="My drivers"; pinnedOnly=pins>0 }
+                Row(Modifier.fillMaxSize()) {
+                    if(rail) FieldPoster(Modifier.width((this@BoxWithConstraints.maxWidth*.28f).coerceIn(168.dp,290.dp)).fillMaxHeight(),false,pins,showPins)
+                    Column(Modifier.weight(1f)) {
+                    if(field && !rail && this@BoxWithConstraints.maxHeight>520.dp)
+                        FieldPoster(Modifier.fillMaxWidth().height(158.dp),true,pins,showPins)
+                    Box(Modifier.weight(1f)) {
                 if (selectedTab == "My drivers") {
                     LibraryScreen(
                         onExport = { exportLibrary.launch("driver-driver-library.json") },
                         onImport = { importLibrary.launch(arrayOf("application/json", "text/json")) },
                     )
                 } else if (selectedTab == "Games") {
-                    GameReportsScreen(session, detectedDeviceProfile.label, DeviceAdvisor.eligible(uiState.releases.filter { it.sourceRepo in preferences.enabledRepos },deviceProfile,uiState.stableOnly,uiState.recommendedOnly,false),
+                    GameReportsScreen(session, uiState.library, { entry ->
+                        if(entry.documentUri!=null) shareDriver(entry)
+                        else download(entry.creator,entry.asset,entry.releaseTitle,entry.releaseUrl)
+                    }, detectedDeviceProfile.label, DeviceAdvisor.eligible(uiState.releases.filter { it.sourceRepo in preferences.enabledRepos },deviceProfile,uiState.stableOnly,uiState.recommendedOnly,false),
                         onSave={ game,emulator,r,a ->
                             val old=uiState.library.firstOrNull { it.asset.downloadUrl==a.downloadUrl }
                             editingDriver=(old ?: SavedDriver(a,r.sourceRepo.substringBefore('/'),r.title,r.htmlUrl,savedAt=Instant.now().toString())).copy(
@@ -654,9 +672,13 @@ class MainActivity : ComponentActivity() {
                         onSettings = { showSettings = true },
                     )
                 }
+                    }
+                    }
+                }
             }
         }
 
+        }
         editingDriver?.let { entry ->
             DriverNotesDialog(entry, onDismiss = { editingDriver = null }, onSave = {
                 if (saveLibraryEntry(it)) editingDriver = null
@@ -786,12 +808,12 @@ class MainActivity : ComponentActivity() {
             item {
                 FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                     OutlinedTextField(uiState.searchQuery,{ uiState=uiState.copy(searchQuery=it) },
-                        Modifier.weight(1f).widthIn(min=180.dp),placeholder={ Text("Search drivers") },
-                        leadingIcon={Icon(Icons.Outlined.Search,null)},singleLine=true,shape=RoundedCornerShape(14.dp))
+                        Modifier.weight(1f).widthIn(min=if(uiState.ramboMode) 136.dp else 180.dp).background(if(uiState.ramboMode) Color(0x770C100B) else Color.Transparent),placeholder={ Text("Search drivers") },
+                        leadingIcon={Icon(Icons.Outlined.Search,null)},singleLine=true,shape=if(uiState.ramboMode) androidx.compose.foundation.shape.CutCornerShape(6.dp) else RoundedCornerShape(14.dp))
                     if(compactHeader) {
-                        TextButton(onClick={creators=!creators}) { Text("Creators · ${enabledRepos.size}") }
+                        TextButton(onClick={creators=!creators}) { Text(if(uiState.ramboMode) "Crew · ${enabledRepos.size}" else "Creators · ${enabledRepos.size}") }
                         IconButton(onClick=onAddSource) { Icon(Icons.Outlined.Add,"Add own creator",tint=Accent) }
-                        TextButton(onClick={showSetup=!showSetup}) { Text(if(showSetup) "Done" else "Filters & folder") }
+                        TextButton(onClick={showSetup=!showSetup}) { Text(if(showSetup) "Done" else if(uiState.ramboMode) "Filters" else "Filters & folder") }
                     }
                     IconButton(onClick={refreshCatalog()},enabled=uiState.loadingState!=LoadingState.LOADING) {
                         Icon(Icons.Outlined.Refresh,"Refresh",tint=Accent)
@@ -807,9 +829,8 @@ class MainActivity : ComponentActivity() {
                     GitHubAccountCard()
                 }
                 if(uiState.loadingState==LoadingState.LOADING) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if(uiState.ramboMode) RamboMissionBanner()
                 Row(verticalAlignment=Alignment.CenterVertically) {
-                    Text(if(enabledRepos.isEmpty()) "Enable a creator to see drivers" else if(uiState.recommendedOnly) "Drivers for ${uiState.deviceProfile}" else "All Android candidates",
+                    Text(if(enabledRepos.isEmpty()) "Enable a creator to see drivers" else if(uiState.ramboMode) "ARSENAL   /   ${visibleReleases.size}" else if(uiState.recommendedOnly) "Drivers for ${uiState.deviceProfile}" else "All Android candidates",
                         Modifier.weight(1f),fontWeight=FontWeight.Bold,fontSize=18.sp,color=OnSurface)
                     TextButton(enabled=depth<16 && uiState.loadingState!=LoadingState.LOADING,onClick={depth=minOf(16,depth*2); refreshCatalog()}) {
                         Text(if(depth==16) "96 per source" else "Older releases")
@@ -836,29 +857,6 @@ class MainActivity : ComponentActivity() {
                 listState = listState,
                 modifier = Modifier.align(Alignment.CenterEnd).padding(vertical = 24.dp, horizontal = 7.dp),
             )
-        }
-    }
-
-    @Composable
-    private fun RamboMissionBanner() {
-        Row(
-            Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF373D24))
-                .border(1.dp, Color(0xFF6D7046), RoundedCornerShape(14.dp))
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Image(
-                painter = painterResource(R.drawable.rambo_explosion),
-                contentDescription = null,
-                modifier = Modifier.size(46.dp),
-            )
-            Spacer(Modifier.width(11.dp))
-            Column {
-                Text("WELCOME TO THE DRIVER JUNGLE", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Black)
-                Text("Pick the right loadout. Test it. If it misbehaves, retreat and redeploy.", color = OnSurface, fontSize = 12.sp)
-            }
         }
     }
 
@@ -898,67 +896,22 @@ class MainActivity : ComponentActivity() {
     private fun Wordmark(modifier: Modifier = Modifier) {
         val wordAccent = Accent
         Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-            Box(
+            if(uiState.ramboMode) FieldPatch() else Box(
                 Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(Color(0xFF0B0D0F)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     painterResource(R.drawable.driver_mark),
                     contentDescription = null,
-                    tint = if(uiState.ramboMode) Accent else Color(uiState.accentColor.argb),
+                    tint = Color(uiState.accentColor.argb),
                     modifier = Modifier.size(36.dp),
                 )
-                if (uiState.ramboMode) {
-                    Image(
-                        painter = painterResource(R.drawable.rambo_bullet_impact),
-                        contentDescription = null,
-                        modifier = Modifier.align(Alignment.TopStart).size(18.dp),
-                    )
-                    Image(
-                        painter = painterResource(R.drawable.rambo_bullet_impact),
-                        contentDescription = null,
-                        modifier = Modifier.align(Alignment.TopEnd).padding(2.dp).size(13.dp),
-                        alpha = .85f,
-                    )
-                }
             }
             Spacer(Modifier.width(11.dp))
             Column {
                 Text("DRIVER", color = OnSurface, fontWeight = FontWeight.Black, letterSpacing = 1.4.sp, lineHeight = 15.sp)
                 Text("DRIVER", color = wordAccent, fontWeight = FontWeight.Black, letterSpacing = 1.4.sp, lineHeight = 15.sp)
             }
-        }
-    }
-
-    @Composable
-    private fun RamboBackdrop(modifier: Modifier = Modifier) {
-        Box(modifier) {
-            Image(
-                painter = painterResource(R.drawable.rambo_camo),
-                contentDescription = null,
-                modifier = Modifier.matchParentSize(),
-                contentScale = ContentScale.Crop,
-                alpha = .34f,
-            )
-            Box(Modifier.matchParentSize().background(Color(0x9910140C)))
-            Image(
-                painter = painterResource(R.drawable.rambo_bullet_impact),
-                contentDescription = null,
-                modifier = Modifier.align(Alignment.TopEnd).padding(top = 145.dp, end = 92.dp).size(58.dp),
-                alpha = .68f,
-            )
-            Image(
-                painter = painterResource(R.drawable.rambo_bullet_impact),
-                contentDescription = null,
-                modifier = Modifier.align(Alignment.BottomStart).padding(start = 58.dp, bottom = 155.dp).size(45.dp),
-                alpha = .62f,
-            )
-            Image(
-                painter = painterResource(R.drawable.rambo_bullet_impact),
-                contentDescription = null,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 185.dp, bottom = 70.dp).size(34.dp),
-                alpha = .52f,
-            )
         }
     }
 
@@ -1098,10 +1051,11 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun ReleaseCard(release: DriverRelease) {
+        val edge = if(uiState.ramboMode) androidx.compose.foundation.shape.CutCornerShape(topStart=12.dp,bottomEnd=12.dp) else RoundedCornerShape(20.dp)
         Card(
-            colors = CardDefaults.cardColors(containerColor = Panel),
-            shape = RoundedCornerShape(20.dp),
-            modifier = Modifier.fillMaxWidth().border(1.dp, Line, RoundedCornerShape(20.dp)),
+            colors = CardDefaults.cardColors(containerColor = if(uiState.ramboMode) Color(0xDB11140F) else Panel),
+            shape = edge,
+            modifier = Modifier.fillMaxWidth().border(1.dp, Line, edge),
         ) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(verticalAlignment = Alignment.Top) {
@@ -1176,6 +1130,7 @@ class MainActivity : ComponentActivity() {
             }
             Spacer(Modifier.width(10.dp))
             Button(
+                shape=if(uiState.ramboMode) androidx.compose.foundation.shape.CutCornerShape(6.dp) else ButtonDefaults.shape,
                 onClick = { download(release.sourceRepo.substringBefore('/'), asset, release.title, release.htmlUrl,downloaded) },
                 enabled = !downloading,
                 colors = ButtonDefaults.buttonColors(containerColor = if (downloaded) Surface else Accent, contentColor = if (downloaded) OnSurface else MaterialTheme.colorScheme.onPrimary),
@@ -1367,6 +1322,28 @@ class MainActivity : ComponentActivity() {
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     item {
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Surface)
+                                .clickable { setRamboMode(!uiState.ramboMode) }
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("RAMBO MODE", color = if (uiState.ramboMode) Accent else OnSurface, fontSize = 12.sp, fontWeight = FontWeight.Black)
+                                Text(
+                                    "“They drew first blood, not me.”",
+                                    color = Muted,
+                                    fontSize = 12.sp,
+                                    lineHeight = 14.sp,
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Switch(checked = uiState.ramboMode, onCheckedChange = ::setRamboMode)
+                        }
+                    }
+                    item {
                         Text("DOWNLOADS", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         ToggleSetting("Unmetered network only", "Automatic downloads wait for an unmetered connection", uiState.wifiOnly) { enabled ->
                             preferences.wifiOnly = enabled
@@ -1464,28 +1441,6 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     item {
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(Surface)
-                                .clickable { setRamboMode(!uiState.ramboMode) }
-                                .padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text("RAMBO MODE", color = if (uiState.ramboMode) Accent else OnSurface, fontSize = 12.sp, fontWeight = FontWeight.Black)
-                                Text(
-                                    "“They drew first blood, not me.”",
-                                    color = Muted,
-                                    fontSize = 12.sp,
-                                    lineHeight = 14.sp,
-                                )
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Switch(checked = uiState.ramboMode, onCheckedChange = ::setRamboMode)
-                        }
-                    }
-                    item {
                         Text("HIGHLIGHT COLOR", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(10.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1557,26 +1512,60 @@ class MainActivity : ComponentActivity() {
                     setup=null
                 }) {Text("Share")}},dismissButton={TextButton(onClick={setup=null}){Text("Cancel")}})
         }
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        val linked = remember(uiState.library) { uiState.library.filter { it.documentUri != null } }
+        var checks by remember(linked) { mutableStateOf<Map<String,FileCheck>>(emptyMap()) }
+        var scan by remember { mutableStateOf<Job?>(null) }
+        var problemsOnly by remember { mutableStateOf(false) }
+        androidx.compose.runtime.DisposableEffect(linked) { onDispose { scan?.cancel() } }
+        val issues = checks.filterValues { it != FileCheck.VERIFIED && it != FileCheck.NO_HASH }
         var tools by rememberSaveable { mutableStateOf(false) }
         val copies=uiState.library.filter { it.documentUri!=null && it.asset.sha256!=null }.groupBy { it.asset.sha256 }
         val entries = uiState.library.sortedByDescending { it.pinned }.filter {
-            (!storage || it.documentUri!=null) && (!knownGoodOnly || it.verdict == DriverVerdict.WORKS || it.results.any { result -> result.verdict==DriverVerdict.WORKS }) &&
+            (!problemsOnly || issues.isEmpty() || it.asset.downloadUrl in issues) && (!pinnedOnly || it.pinned) && (!storage || it.documentUri!=null) && (!knownGoodOnly || it.verdict == DriverVerdict.WORKS || it.results.any { result -> result.verdict==DriverVerdict.WORKS }) &&
                 listOf(it.asset.name, it.game, it.emulator, it.notes, it.creator,it.results.joinToString()).any { text -> text.contains(query, true) }
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item {
                 Row(verticalAlignment=Alignment.CenterVertically) {
-                    Text("My drivers", Modifier.weight(1f), color=OnSurface,fontSize=22.sp,fontWeight=FontWeight.Bold)
+                    Text(if(uiState.ramboMode) "Loadout" else "My drivers", Modifier.weight(1f), color=OnSurface,fontSize=22.sp,fontWeight=FontWeight.Bold)
+                    TextButton(onClick={pinnedOnly=!pinnedOnly}) { Text(if(pinnedOnly) "★ Show all" else "Pins") }
                     TextButton(onClick={tools=!tools}) { Text(if(tools) "Close tools" else "Storage & backup") }
                 }
                 library.error()?.let { Text(it,color=Warning) }
                 if(tools) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick={storage=!storage}) {Text(if(storage) "All entries" else "Storage")}
+                    OutlinedButton(onClick={storage=!storage; problemsOnly=false}) {Text(if(storage) "All entries" else "Storage")}
+                    OutlinedButton(enabled=linked.isNotEmpty(),onClick={
+                        if(scan!=null) scan?.cancel() else {
+                            checks=emptyMap()
+                            storage=true
+                            pinnedOnly=false
+                            knownGoodOnly=false
+                            query=""
+                            problemsOnly=false
+                            scan=scope.launch {
+                                try {
+                                    for(entry in linked) {
+                                        val result=withContext(Dispatchers.IO) {
+                                            checkArchive(this@MainActivity,entry) { !isActive }
+                                        }
+                                        checks=checks+(entry.asset.downloadUrl to result)
+                                    }
+                                } finally { scan=null }
+                            }
+                        }
+                    }) { Text(if(scan!=null) "Stop check" else "Check all files (${linked.size})") }
                     OutlinedButton(onClick = onExport, enabled = library.error() == null) { Text("Export library") }
                     OutlinedButton(onClick = onImport) { Text("Import / merge") }
                 }
             }
             item {
+                if(checks.isNotEmpty() || scan!=null) {
+                    Text("${checks.size}/${linked.size} checked   •   ${checks.values.count { it==FileCheck.VERIFIED }} verified   •   ${checks.values.count { it==FileCheck.NO_HASH }} size only   •   ${issues.size} need attention",color=OnSurface)
+                    if(issues.isNotEmpty()) TextButton(onClick={problemsOnly=!problemsOnly}) {
+                        Text(if(problemsOnly) "Show all files" else "Show problems only")
+                    }
+                }
                 OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search drivers, games or notes") }, singleLine = true)
                 ToggleSetting("Known good only", "Your own tested drivers", knownGoodOnly) { knownGoodOnly = it }
             }
@@ -1592,6 +1581,7 @@ class MainActivity : ComponentActivity() {
                         if(entry.releaseTitle.isNotBlank() && entry.releaseTitle!=entry.asset.name) Text(entry.asset.name,color=Muted,fontSize=12.sp)
                         Text("${entry.creator} • ${entry.verdict.label}", color = Accent)
                         Text(if (entry.documentUri != null) "File linked • ${formatBytes(entry.asset.sizeBytes)}" else "Saved for later", color = Muted, fontSize = 12.sp)
+                        checks[entry.asset.downloadUrl]?.let { Text(it.label,color=if(entry.asset.downloadUrl in issues) Warning else Accent) }
                         if(storage) {
                             TextButton(onClick={ io {
                                 val doc=androidx.documentfile.provider.DocumentFile.fromSingleUri(this@MainActivity,Uri.parse(entry.documentUri!!))
@@ -1725,18 +1715,18 @@ private fun DriverDriverTheme(
         ThemeMode.DARK -> true
     }
     val raw=Color(accentChoice.argb)
-    val accent = if (ramboMode) Color(0xFFC8B36A) else if(dark) raw else Color(raw.red*.42f,raw.green*.42f,raw.blue*.42f)
+    val accent = if (ramboMode) Color(0xFFFFBD62) else if(dark) raw else Color(raw.red*.42f,raw.green*.42f,raw.blue*.42f)
     val colors = if (ramboMode) {
         DriverColors(
-            ink = Color(0xFF11140E),
-            panel = Color(0xFF24281B),
-            surface = Color(0xFF343923),
-            line = Color(0xFF626448),
+            ink = Color(0xFF090F0C),
+            panel = Color(0xFF171A13),
+            surface = Color(0xFF2B3023),
+            line = Color(0xFF675537),
             accent = accent,
             accentDim = Color(0x38C8B36A),
-            muted = Color(0xFFA8A48C),
-            warning = Color(0xFFB86838),
-            onSurface = Color(0xFFE8E2CF),
+            muted = Color(0xFFD0C9AF),
+            warning = Color(0xFFFF8060),
+            onSurface = Color(0xFFFFF2DB),
         )
     } else if (dark) {
         DriverColors(

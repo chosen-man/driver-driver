@@ -17,6 +17,10 @@ The download link above points to the published version. These changes are in th
 
 For a separate test installation, build with `bash gradlew assembleDebug -PDRIVER_DRIVER_PREVIEW=true`.
 
+Under **My drivers → Storage & backup**, choose **Check all files** for a read-only audit of linked archives. A size match alone is listed separately from a checksum match. The results are local to the current screen.
+
+When you select a game, **Games** shows the last successful archive per emulator for that exact title and GPU. A later failed test rules that archive out for that combination. You can share the existing file or download a saved build again. Select the driver in your emulator yourself.
+
 ## 0.8.0 highlights
 
 - **New app mark:** a custom stepped DD monogram, used consistently in the app, launcher and splash screen.
@@ -51,7 +55,7 @@ Notes are stored locally and survive app upgrades. Export or import the My drive
 - Creates one folder per GitHub creator inside the user-selected destination and keeps each creator's downloads together.
 - Includes an in-app driver guide explaining why custom drivers exist, how to install one, and how to recover safely when one causes crashes or rendering problems.
 - Offers Auto, Light, and Dark appearance modes plus Lime, Cyan, Violet, Amber, and Coral highlight colors.
-- Includes an optional Rambo Mode with an Army-inspired woodland treatment, alternate field copy, and battle-damaged artwork.
+- Includes an optional Rambo Mode with an panoramic jungle artwork, a field patch and a shortcut to your pinned files.
 - Credits Chosen Man Studio in the app footer and links to `https://chosenman.studio`.
 - Writes through a `.download` file and verifies the published byte count before finalizing a file.
 
@@ -101,7 +105,7 @@ Driver Driver is not affiliated with GitHub, emulator projects, hardware manufac
 
 ## Artwork
 
-The Rambo Mode camouflage background is based on a CC0 subdued woodland photograph. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for its source and licensing details.
+The optional theme uses AI-generated jungle artwork. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for its source and licensing details.
 
 ## Studio
 

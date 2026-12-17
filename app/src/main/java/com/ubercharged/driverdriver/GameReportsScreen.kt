@@ -34,7 +34,7 @@ class GameSession : androidx.lifecycle.ViewModel() {
 }
 
 @Composable
-fun GameReportsScreen(session: GameSession, gpu: String, releases: List<DriverRelease>, onSave:(String,String,DriverRelease,DriverAsset)->Unit, onDownload: (DriverRelease, DriverAsset) -> Unit) {
+fun GameReportsScreen(session: GameSession, library: List<SavedDriver>, onRestore: (SavedDriver) -> Unit, gpu: String, releases: List<DriverRelease>, onSave:(String,String,DriverRelease,DriverAsset)->Unit, onDownload: (DriverRelease, DriverAsset) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val client = remember { EmuReadyClient() }
@@ -62,6 +62,7 @@ fun GameReportsScreen(session: GameSession, gpu: String, releases: List<DriverRe
     }
     fun open(url: String) { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
     LaunchedEffect(gpu) { if (!gpu.startsWith("Adreno ")) sameGpu = false }
+    val setups = remember(library,selected,gpu) { workingSetups(library,selected?.title.orEmpty(),gpu) }
     val matchingReports = reports.filter { !sameGpu || it.gpu.equals(gpu, true) }
         .sortedWith(compareByDescending<CommunityReport> { it.gpu.equals(gpu, true) }.thenByDescending { it.date })
     LazyColumn(Modifier.fillMaxSize(), state=session.list, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -107,6 +108,18 @@ fun GameReportsScreen(session: GameSession, gpu: String, releases: List<DriverRe
                     Text("Same GPU only ($gpu)", Modifier.padding(top = 12.dp))
                 }
                 Text("${reports.size} of $total loaded • ${matchingReports.size} shown. Same-GPU results appear first; device, Android version and emulator settings can still differ.", fontSize = 12.sp)
+            }
+            items(setups, key={ "local:"+it.entry.asset.downloadUrl+":"+it.result.emulator }) { setup ->
+                OutlinedCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text("Your last working driver • "+setup.result.emulator, fontWeight=FontWeight.Bold)
+                        Text(setup.entry.asset.name)
+                        Text(setup.result.gpu+" • "+setup.result.date.take(10), fontSize=12.sp)
+                        TextButton(onClick={onRestore(setup.entry)}) {
+                            Text(if(setup.entry.documentUri!=null) "Share working archive" else "Download working archive")
+                        }
+                    }
+                }
             }
             if(more) item { OutlinedButton(enabled=!busy,onClick={ request {
                 val id=selected!!.id

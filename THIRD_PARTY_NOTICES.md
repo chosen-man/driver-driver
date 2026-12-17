@@ -15,3 +15,8 @@ Public Domain Dedication.
 `rambo_bullet_impact.png` and `rambo_explosion.png` were generated for Driver
 Driver using OpenAI image generation. They contain no third-party logos, text,
 people, or character likenesses.
+
+The optional theme's portrait and landscape illustrations, `field_jungle.jpg`
+and `field_valley.jpg`, were generated with OpenAI image generation for
+Driver Driver. The illustrations are fan art. Driver Driver is not affiliated
+with the Rambo franchise.

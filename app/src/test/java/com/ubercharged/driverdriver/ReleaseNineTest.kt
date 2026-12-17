@@ -46,4 +46,24 @@ class ReleaseNineTest {
         val purple=r.copy(sourceName="Mr Purple")
         assertEquals(purple,EmuReadyClient.matchingAssets("[Mr. Purple Turnip]|||"+file.name,listOf(purple)).single().first)
     }
+    private val testResult = GameResult("Game","Eden","Adreno 740",DriverVerdict.WORKS,"","2026-01-01T00:00:00Z")
+    private val oldFile = SavedDriver(file,"One","Title","",results=listOf(testResult))
+
+    @Test fun lastWorkingUsesLatestSuccessForEachEmulator() {
+        val newer = oldFile.copy(asset=file.copy(id=2),results=listOf(
+            testResult.copy(date="2026-01-02T00:00:00Z"), testResult.copy(emulator="Other")))
+        val matches=workingSetups(listOf(oldFile,newer)," game ","Adreno 740")
+        assertEquals(2,matches.size)
+        assertEquals(newer,matches.first().entry)
+    }
+
+    @Test fun failedRetestFallsBackToEarlierArchive() {
+        val failed=oldFile.copy(asset=file.copy(id=2),results=listOf(testResult,testResult.copy(verdict=DriverVerdict.ISSUES)))
+        assertEquals(oldFile,workingSetups(listOf(failed,oldFile),"Game","Adreno 740").single().entry)
+    }
+
+    @Test fun noFallbackAcrossGamesOrGpus() {
+        assertTrue(workingSetups(listOf(oldFile),"Game 2","Adreno 740").isEmpty())
+        assertTrue(workingSetups(listOf(oldFile),"Game","Adreno 830").isEmpty())
+    }
 }
