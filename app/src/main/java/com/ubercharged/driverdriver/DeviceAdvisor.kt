@@ -17,6 +17,7 @@ object DeviceAdvisor {
         val combined = listOfNotNull(soc, renderer, Build.HARDWARE).joinToString(" • ")
         val adreno = Regex("(?i)adreno[^0-9]*(\\d{3})").find(combined)?.groupValues?.get(1)?.toIntOrNull()
             ?: when {
+                Build.MODEL.replace('_',' ').contains("Retroid Pocket Duo",true) -> 722
                 combined.contains("SM8550", true) || combined.contains("kalama", true) -> 740
                 else -> null
             }
@@ -33,10 +34,10 @@ object DeviceAdvisor {
     }
 
     private val family = Regex("""(?i)(?:adreno[ _-]?|a)([678])(?:xx|\d{2})|\bgen[ _-]?([678])\b|_gen([678])""")
-    private val otherPlatform = Regex("""(?i)(?:^|[^a-z])(linux|glibc|windows|win32|macos|x86_64)(?:[^a-z]|$)""")
+    private val otherPlatform = Regex("""(?i)(?:^|[^a-z])(linux|wayland|glibc|windows|win32|macos|x86_64)(?:[^a-z]|$)""")
 
     enum class Match(val label:String) {
-        FAMILY("GPU family match"), UNIVERSAL("Creator labels this unified"),
+        EXACT("GPU model match"), EXPERIMENTAL("Experimental • check notes"), FAMILY("GPU family match"), UNIVERSAL("Creator labels this unified"),
         UNKNOWN("GPU support unclear • check notes"), MISMATCH("Different GPU family"), OTHER("Other platform")
     }
 
@@ -44,6 +45,28 @@ object DeviceAdvisor {
         val text = "${release.title} ${release.tag} ${asset.name}"
         if (otherPlatform.containsMatchIn(text)) return Match.OTHER
         val generation = profile.adrenoGeneration ?: return Match.UNKNOWN
+        val gpu = profile.label.removePrefix("Adreno ").toIntOrNull()
+        val name = asset.name.lowercase()
+        when {
+            release.sourceRepo.equals(DriverCatalog.ARMS,true) -> return Match.UNKNOWN
+            release.sourceRepo.equals(DriverCatalog.DUO,true) -> return when(gpu) {
+                722 -> if ("exp" in name) Match.EXPERIMENTAL else Match.EXACT
+                null -> Match.UNKNOWN
+                else -> Match.MISMATCH
+            }
+            release.sourceRepo.equals(DriverCatalog.VAUZI,true) -> return when(gpu) {
+                710,720,722 -> Match.EXPERIMENTAL
+                else -> Match.UNKNOWN
+            }
+            release.sourceRepo.equals(DriverCatalog.FAUX,true) && generation in 6..8 -> return Match.FAMILY
+            release.sourceRepo.equals(DriverCatalog.BANNER,true) -> return when {
+                "710-720-test" in name -> if(gpu==null || gpu in setOf(710,720,722)) Match.EXPERIMENTAL else Match.MISMATCH
+                "8g2-oneui" in name -> if(gpu==740) Match.EXACT else Match.MISMATCH
+                "a8xx" in name -> if(generation==8) Match.FAMILY else Match.MISMATCH
+                "banners-aio" in name -> Match.UNIVERSAL
+                else -> Match.UNKNOWN
+            }
+        }
         val fileSpecific = family.containsMatchIn(asset.name)
         val hints = if (fileSpecific) asset.name else text
         val families = family.findAll(hints).flatMap { it.groupValues.drop(1) }.mapNotNull { it.toIntOrNull() }.toSet()
@@ -66,7 +89,7 @@ object DeviceAdvisor {
                 val m = match(release,it,profile)
                 (all || it.name.contains(query,true)) && m != Match.OTHER &&
                     (!recommended || m != Match.MISMATCH) &&
-                    (!unattended || m == Match.FAMILY || m == Match.UNIVERSAL)
+                    (!unattended || (!release.sourceRepo.equals(DriverCatalog.BANNER,true) && m in setOf(Match.EXACT, Match.FAMILY, Match.UNIVERSAL)))
             }
             if (files.isEmpty()) null else release.copy(assets = files)
         }

@@ -13,7 +13,7 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.*
 
 class GitHubAuthStore(context: Context) {
     private val prefs = context.getSharedPreferences("driver_driver_auth", Context.MODE_PRIVATE)
@@ -22,18 +22,33 @@ class GitHubAuthStore(context: Context) {
         get() = prefs.getString(KEY_USER, null)
         set(value) { prefs.edit().putString(KEY_USER, value).apply() }
 
-    fun saveToken(token: String) {
+    private fun encrypt(token: String, name: String, ivName: String): android.content.SharedPreferences.Editor {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key())
-        prefs.edit()
-            .putString(KEY_TOKEN, Base64.encodeToString(cipher.doFinal(token.toByteArray()), Base64.NO_WRAP))
-            .putString(KEY_IV, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
-            .apply()
+        return prefs.edit()
+            .putString(name, Base64.encodeToString(cipher.doFinal(token.toByteArray()), Base64.NO_WRAP))
+            .putString(ivName, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
     }
 
-    fun token(): String? = try {
-        val encrypted = prefs.getString(KEY_TOKEN, null) ?: return null
-        val iv = prefs.getString(KEY_IV, null) ?: return null
+    fun finish(token:String, user:String) {
+        check(encrypt(token, KEY_TOKEN, KEY_IV).putString(KEY_USER,user)
+            .remove("pending").remove("pendingIv").commit()) { "Could not save GitHub login." }
+    }
+
+    fun rememberPending(pending: PendingLogin?) {
+        if(pending==null) prefs.edit().remove("pending").remove("pendingIv").apply()
+        else encrypt(pending.encode(),"pending","pendingIv").apply()
+    }
+
+    fun hasPending() = prefs.contains("pending")
+    fun pending(): PendingLogin? = decrypt("pending","pendingIv")?.let {
+        runCatching { PendingLogin.decode(it) }.getOrNull()
+    }
+
+    fun token() = decrypt(KEY_TOKEN,KEY_IV)
+    private fun decrypt(name:String, ivName:String): String? = try {
+        val encrypted = prefs.getString(name, null) ?: return null
+        val iv = prefs.getString(ivName, null) ?: return null
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)))
         String(cipher.doFinal(Base64.decode(encrypted, Base64.NO_WRAP)))
@@ -78,30 +93,11 @@ class GitHubDeviceAuth(private val clientId: String) {
         )
     }
 
-    suspend fun awaitToken(code: GitHubDeviceCode): String {
-        val deadline = System.currentTimeMillis() + code.expiresIn * 1000L
-        var interval = code.interval.coerceAtLeast(5)
-        while (System.currentTimeMillis() < deadline) {
-            delay(interval * 1000L)
-            val json = post(
-                "https://github.com/login/oauth/access_token",
-                mapOf(
-                    "client_id" to clientId,
-                    "device_code" to code.deviceCode,
-                    "grant_type" to "urn:ietf:params:oauth:grant-type:device_code",
-                ),
-            )
-            json.optString("access_token").takeIf { it.isNotBlank() }?.let { return it }
-            when (json.optString("error")) {
-                "authorization_pending" -> Unit
-                "slow_down" -> interval += 5
-                "expired_token" -> error("The GitHub sign-in code expired.")
-                "access_denied" -> error("GitHub sign-in was cancelled.")
-                else -> error(json.optString("error_description").ifBlank { "GitHub sign-in failed." })
-            }
-        }
-        error("The GitHub sign-in code expired.")
-    }
+    fun poll(code: GitHubDeviceCode): JSONObject = post(
+        "https://github.com/login/oauth/access_token",
+        mapOf("client_id" to clientId, "device_code" to code.deviceCode,
+            "grant_type" to "urn:ietf:params:oauth:grant-type:device_code")
+    )
 
     fun loadUser(token: String): String {
         val connection = URL("https://api.github.com/user").openConnection() as HttpURLConnection
@@ -129,6 +125,7 @@ class GitHubDeviceAuth(private val clientId: String) {
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
             connection.outputStream.use { it.write(body) }
+            if(connection.responseCode in 500..599) throw java.io.IOException("GitHub temporarily unavailable")
             check(connection.responseCode in 200..299) { "GitHub sign-in returned HTTP ${connection.responseCode}." }
             JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
         } finally { connection.disconnect() }

@@ -20,7 +20,7 @@ class AppPreferences(context: Context) {
 
     var enabledRepos: Set<String>
         get() = prefs.getStringSet(KEY_ENABLED_REPOS, null)?.toSet()
-            ?: DriverCatalog.curated.map { it.repo }.toSet()
+            ?: DriverCatalog.starter.map { it.repo }.toSet()
         set(value) { prefs.edit().putStringSet(KEY_ENABLED_REPOS, value).apply() }
 
     var customRepos: Set<String>
@@ -84,7 +84,7 @@ class AppPreferences(context: Context) {
         downloadedUrls = downloadedUrls + url
     }
 
-    fun rule(repo:String) = prefs.getString("rule:$repo","Download") ?: "Download"
+    fun rule(repo:String) = prefs.getString("rule:$repo",if(DriverCatalog.extra.any { it.repo==repo }) "Notify" else "Download") ?: "Download"
     fun rule(repo:String,value:String) = prefs.edit().putString("rule:$repo",value).apply()
     fun unmetered(repo:String) = prefs.getBoolean("unmetered:$repo",false)
     fun unmetered(repo:String,value:Boolean) = prefs.edit().putBoolean("unmetered:$repo",value).apply()
@@ -96,18 +96,33 @@ class AppPreferences(context: Context) {
         return false
     }
 
-    fun enableNewCuratedSources() {
-        val legacySources = setOf(
-            "K11MCH1/AdrenoToolsDrivers",
-            "StevenMXZ/Adreno-Tools-Drivers",
-            "whitebelyash/AdrenoToolsDrivers",
-            "WinNative-Emu/Drivers",
-        )
-        val current = DriverCatalog.curated.map { it.repo }.toSet()
-        val previouslySeen = prefs.getStringSet(KEY_SEEN_CURATED_REPOS, legacySources)?.toSet() ?: legacySources
-        val newlyAdded = current - previouslySeen
-        if (newlyAdded.isNotEmpty()) enabledRepos = enabledRepos + newlyAdded
-        prefs.edit().putStringSet(KEY_SEEN_CURATED_REPOS, current).apply()
+    fun configureCreators(profile: DeviceProfile) {
+        normalizeCreators()
+        if (prefs.contains(KEY_SEEN_CURATED_REPOS)) return
+        if (!prefs.contains(KEY_ENABLED_REPOS) && profile.label=="Adreno 722") {
+            enabledRepos = DriverCatalog.recommended(profile).map { it.repo }.toSet()
+        }
+        prefs.edit().putStringSet(KEY_SEEN_CURATED_REPOS, DriverCatalog.curated.map { it.repo }.toSet()).apply()
+    }
+
+    // A previously custom source can now be built in. Preserve choices and rules even
+    // if the user entered the GitHub owner with different capitalization.
+    private fun normalizeCreators() {
+        val custom=customRepos
+        val promoted=custom.filter { old -> DriverCatalog.curated.any { it.repo.equals(old,true) } }
+        if(promoted.isEmpty()) return
+        val editor=prefs.edit()
+        val enabled=enabledRepos.toMutableSet()
+        for(old in promoted) {
+            val repo=DriverCatalog.curated.first { it.repo.equals(old,true) }.repo
+            if(enabled.remove(old)) enabled.add(repo)
+            if(old!=repo) {
+                if(!prefs.contains("rule:$repo")) editor.putString("rule:$repo",rule(old))
+                if(!prefs.contains("limit:$repo")) editor.putInt("limit:$repo",limit(old))
+                if(!prefs.contains("unmetered:$repo")) editor.putBoolean("unmetered:$repo",unmetered(old))
+            }
+        }
+        editor.putStringSet(KEY_CUSTOM_REPOS,custom-promoted.toSet()).putStringSet(KEY_ENABLED_REPOS,enabled).apply()
     }
 
     companion object {

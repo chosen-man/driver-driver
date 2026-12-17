@@ -43,3 +43,11 @@ fun checkArchive(context: Context, entry: SavedDriver, cancelled: () -> Boolean)
         FileCheck.UNREADABLE
     }
 }
+
+fun validArchiveName(name:String, asset:DriverAsset):Boolean {
+    val base=DriverCatalog.safeFileName(asset.name)
+    if(name==base) return true
+    if(!name.startsWith("${asset.id}-")) return false
+    val tail=name.removePrefix("${asset.id}-")
+    return tail==base || (tail.substringBefore('-').toIntOrNull()?.let { it>0 }==true && tail.substringAfter('-', "")==base)
+}

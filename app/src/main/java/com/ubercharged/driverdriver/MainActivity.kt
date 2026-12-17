@@ -94,7 +94,6 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -143,7 +142,10 @@ class MainActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
     }
     private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var authJob: Job? = null
+    private val login get() = (application as DriverDriverApp).signIn
+    private var showLogin by mutableStateOf(false)
+    private var loginStatus by mutableStateOf(LoginStatus())
+    private var refreshAfterLogin=false
     private var pinnedOnly by mutableStateOf(false)
     private var selectedTab by mutableStateOf("Drivers")
     private val session by viewModels<GameSession>()
@@ -156,7 +158,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         preferences = AppPreferences(this)
         library = DriverLibrary(this)
-        preferences.enableNewCuratedSources()
         authStore = GitHubAuthStore(this)
         detectedDeviceProfile = DeviceProfile("Detecting device…", null)
         deviceProfile = DeviceAdvisor.withOverride(detectedDeviceProfile, preferences.gpuGenerationOverride)
@@ -190,15 +191,32 @@ class MainActivity : ComponentActivity() {
             if(!initial && finished.isNotEmpty()) io { finished.last().outputData.getString("message") ?: "Transfer cancelled" }
             initial=false
         }
+        activityScope.launch {
+            login.state.collect { status ->
+                loginStatus=status
+                if(status.busy) {
+                    uiState=uiState.copy(githubAuthBusy=true,githubDeviceCode=status.code)
+                } else if(status.message!=null) {
+                    uiState=uiState.copy(githubUser=status.user ?: uiState.githubUser,githubAuthBusy=false,
+                        githubDeviceCode=null,message=status.message)
+                    showLogin=status.failed
+                    if(status.user!=null) {
+                        login.acknowledge()
+                        if(uiState.loadingState==LoadingState.LOADING) refreshAfterLogin=true else refreshCatalog()
+                    }
+                }
+            }
+        }
         setContent {
             DriverDriverTheme(uiState.themeMode, uiState.accentColor, uiState.ramboMode) { DriverDriverScreen() }
         }
         activityScope.launch {
             detectedDeviceProfile = withContext(Dispatchers.Default) { DeviceAdvisor.detect() }
             deviceProfile = DeviceAdvisor.withOverride(detectedDeviceProfile, preferences.gpuGenerationOverride)
-            uiState = uiState.copy(deviceProfile = deviceProfile.label)
+            preferences.configureCreators(detectedDeviceProfile)
+            uiState = uiState.copy(deviceProfile = deviceProfile.label,sources=allConfiguredSources())
+            refreshCatalog()
         }
-        refreshCatalog()
     }
 
     private fun allConfiguredSources(): List<DriverSource> {
@@ -211,12 +229,12 @@ class MainActivity : ComponentActivity() {
                 custom = true,
             )
         }
-        return (DriverCatalog.curated + custom).distinctBy { it.repo }.map { it.copy(enabled = it.repo in enabled) }
+        return (DriverCatalog.curated + custom).distinctBy { it.repo.lowercase() }.map { it.copy(enabled = it.repo in enabled) }
     }
 
     private fun refreshCatalog(only:String?=null) {
         if (uiState.loadingState == LoadingState.LOADING) return
-        uiState = uiState.copy(loadingState = LoadingState.LOADING, message = null)
+        uiState = uiState.copy(loadingState = LoadingState.LOADING)
         activityScope.launch {
             val configured = allConfiguredSources()
             val enabledSources = DriverCatalog.enabledSources(configured)
@@ -237,7 +255,7 @@ class MainActivity : ComponentActivity() {
                 val snapshot = withContext(Dispatchers.IO) {
                     client.loadCatalog(enabledSources.filter { only==null || it.repo==only })
                 }
-                if (snapshot.failures.values.any { it.contains("sign-in expired") }) uiState=uiState.copy(githubUser=null)
+                if (!refreshAfterLogin && snapshot.failures.values.any { it.contains("sign-in expired") }) uiState=uiState.copy(githubUser=null)
                 if (only==null && snapshot.failures.isEmpty()) preferences.lastCatalogCheck = Instant.now().toString()
                 uiState = uiState.copy(
                     loadingState = LoadingState.READY,
@@ -255,7 +273,8 @@ class MainActivity : ComponentActivity() {
                     message = error.message ?: "Could not reach GitHub",
                 )
             } finally {
-                if (isActive) refreshIfEnabledSourcesChanged(requestRepos)
+                if(isActive && refreshAfterLogin) { refreshAfterLogin=false; refreshCatalog() }
+                else if (isActive) refreshIfEnabledSourcesChanged(requestRepos)
             }
         }
     }
@@ -354,6 +373,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        login.resume()
         if (::library.isInitialized) uiState = uiState.copy(library = library.all(), downloadedUrls = preferences.downloadedUrls)
     }
 
@@ -395,58 +415,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun beginGitHubSignIn() {
-        if (BuildConfig.GITHUB_CLIENT_ID.isBlank()) {
-            uiState = uiState.copy(message = "GitHub sign-in is ready, but this build needs its public OAuth client ID.")
-            return
-        }
-        if (uiState.githubAuthBusy) return
-        uiState = uiState.copy(githubAuthBusy = true, message = "Requesting a GitHub sign-in code…")
-        authJob = activityScope.launch {
-            try {
-                val auth = GitHubDeviceAuth(BuildConfig.GITHUB_CLIENT_ID)
-                val code = withContext(Dispatchers.IO) { auth.begin() }
-                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText("GitHub device code", code.userCode))
-                uiState = uiState.copy(
-                    githubDeviceCode = code,
-                    message = "Code copied. Authorize Driver Driver in GitHub.",
-                )
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(code.verificationUri)))
-                val token = withContext(Dispatchers.IO) { auth.awaitToken(code) }
-                val user = withContext(Dispatchers.IO) { auth.loadUser(token) }
-                authStore.saveToken(token)
-                authStore.userName = user
-                uiState = uiState.copy(
-                    githubUser = user,
-                    githubAuthBusy = false,
-                    githubDeviceCode = null,
-                    message = "Signed in as @$user. GitHub API requests now use your authenticated allowance.",
-                )
-                authJob = null
-                refreshCatalog()
-            } catch (error: Exception) {
-                if (error is CancellationException) throw error
-                uiState = uiState.copy(
-                    githubAuthBusy = false,
-                    githubDeviceCode = null,
-                    message = error.message ?: "GitHub sign-in failed.",
-                )
-                authJob = null
-            }
-        }
-    }
-
-    private fun cancelGitHubSignIn() {
-        authJob?.cancel()
-        authJob = null
-        uiState = uiState.copy(
-            githubAuthBusy = false,
-            githubDeviceCode = null,
-            message = "GitHub sign-in cancelled.",
-        )
+        showLogin=true
+        if(!loginStatus.busy) login.start()
     }
 
     private fun signOutGitHub() {
+        login.acknowledge()
         authStore.clear()
         uiState = uiState.copy(githubUser = null, message = "Signed out of GitHub.")
         refreshCatalog()
@@ -600,6 +574,7 @@ class MainActivity : ComponentActivity() {
                 uiState.message?.let { message ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(message, modifier = Modifier.weight(1f), color = OnSurface, fontSize = 12.sp, maxLines = 3)
+                        if(loginStatus.busy) TextButton(onClick={showLogin=true}) { Text("View code") }
                         undo?.let { old -> TextButton(onClick={ undo=null; saveLibraryEntry(old) }) { Text("Undo") } }
                         TextButton(onClick = { undo=null; uiState = uiState.copy(message = null) }) { Text("Dismiss") }
                     }
@@ -714,8 +689,11 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        uiState.githubDeviceCode?.let { code ->
-            GitHubCodeDialog(code, onDismiss = ::cancelGitHubSignIn)
+        if(showLogin) GitHubCodeDialog()
+        else if(loginStatus.busy) {
+            androidx.compose.runtime.LaunchedEffect(loginStatus.code) {
+                uiState=uiState.copy(message="GitHub sign-in pending. Waiting for approval.")
+            }
         }
 
 
@@ -761,7 +739,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                uiState.sources.forEach { SourceToggle(it) }
+                CreatorDirectory()
             }
             Spacer(Modifier.height(12.dp))
             Text(
@@ -819,9 +797,7 @@ class MainActivity : ComponentActivity() {
                         Icon(Icons.Outlined.Refresh,"Refresh",tint=Accent)
                     }
                 }
-                if(compactHeader && creators) FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                    uiState.sources.forEach { SourceToggle(it,true) }
-                }
+                if(compactHeader && creators) CreatorDirectory()
                 if(compactHeader && showSetup) {
                     DestinationCard(onChooseFolder)
                     AutoUpdateRow()
@@ -1019,9 +995,44 @@ class MainActivity : ComponentActivity() {
                 }
                 TextButton(
                     onClick = { if (uiState.githubUser == null) beginGitHubSignIn() else signOutGitHub() },
-                    enabled = !uiState.githubAuthBusy,
-                ) { Text(if (uiState.githubUser == null) "Sign in" else "Sign out") }
+                ) { Text(if(loginStatus.busy) "View code" else if (uiState.githubUser == null) "Sign in" else "Sign out") }
             }
+        }
+    }
+
+    @Composable
+    private fun CreatorDirectory() {
+        val picks=DriverCatalog.recommended(deviceProfile)
+        var all by rememberSaveable { mutableStateOf(false) }
+        var suggest by remember { mutableStateOf(false) }
+        val sources=if(all || picks.isEmpty()) uiState.sources else picks.mapNotNull { pick ->
+            uiState.sources.find { it.repo==pick.repo }
+        }
+        Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            FlowRow {
+                TextButton(onClick={all=false},enabled=picks.isNotEmpty()) { Text(if(!all && picks.isNotEmpty()) "✓ Recommended" else "Recommended") }
+                TextButton(onClick={all=true}) { Text(if(all || picks.isEmpty()) "✓ All creators" else "All creators") }
+                TextButton(onClick={suggest=true}) { Text("Suggest a creator") }
+            }
+            Text("Handpicked sources • ${deviceProfile.label}. Switching lists keeps your selections. New sources default to notifications.",color=Muted,fontSize=12.sp)
+            sources.forEach { SourceToggle(it) }
+        }
+        if(suggest) {
+            var repo by rememberSaveable { mutableStateOf("") }
+            val name=repo.trim().removePrefix("https://github.com/").removeSuffix("/")
+            AlertDialog(onDismissRequest={suggest=false},title={Text("Suggest a creator")},
+                text={Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("Review a public issue on GitHub before submitting. Only the repository is filled in.")
+                    OutlinedTextField(repo,{repo=it.take(170)},singleLine=true,label={Text("owner/repository")})
+                }},
+                confirmButton={TextButton(enabled=DriverCatalog.isValidRepo(name),onClick={
+                    val url=Uri.parse("https://github.com/chosen-man/driver-driver/issues/new").buildUpon()
+                        .appendQueryParameter("title","Creator suggestion • $name")
+                        .appendQueryParameter("body","Please review https://github.com/$name/releases for the creator list.").build()
+                    suggest=false
+                    runCatching { startActivity(Intent(Intent.ACTION_VIEW,url)) }.onFailure { uiState=uiState.copy(message="Could not open GitHub.") }
+                }) {Text("Review on GitHub")}},
+                dismissButton={TextButton(onClick={suggest=false}) {Text("Cancel")}})
         }
     }
 
@@ -1043,7 +1054,8 @@ class MainActivity : ComponentActivity() {
             Spacer(Modifier.width(9.dp))
             Column(if (compact) Modifier else Modifier.weight(1f)) {
                 Text((if(source.enabled) "✓ " else "")+source.displayName, color = OnSurface, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                if (source.custom) Text(source.repo,color=Muted,fontSize=12.sp)
+                Text(source.repo,color=Muted,fontSize=12.sp)
+                DriverCatalog.curated.find { it.repo==source.repo }?.let { Text(it.description,color=Muted,fontSize=12.sp) }
                 if (!compact) Text("★ ${formatStars(source.stars)}", color = Muted, fontSize = 12.sp)
             }
         }
@@ -1228,25 +1240,30 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun GitHubCodeDialog(code: GitHubDeviceCode, onDismiss: () -> Unit) {
-        val context = LocalContext.current
-        AlertDialog(
-            onDismissRequest = onDismiss,
-            title = { Text("Finish signing in") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Enter this code on GitHub. It has also been copied to your clipboard.")
-                    Text(code.userCode, color = Accent, fontSize = 28.sp, fontWeight = FontWeight.Black, letterSpacing = 3.sp)
-                    Text("Driver Driver is waiting securely; no GitHub password is entered in the app.")
+    private fun GitHubCodeDialog() {
+        val status=loginStatus
+        val hide = { showLogin=false; login.acknowledge() }
+        AlertDialog(onDismissRequest=hide, title={Text("GitHub sign-in")},
+            text={
+                Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                    status.code?.let { code ->
+                        Text("Open GitHub and enter this code. Return here after approval.")
+                        Text(code.userCode,color=Accent,fontSize=23.sp,fontWeight=FontWeight.Bold)
+                        Button(onClick={
+                            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("GitHub code",code.userCode))
+                            runCatching { startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/login/device"))) }
+                                .onFailure { uiState=uiState.copy(message="Open github.com/login/device in your browser.") }
+                        }) { Text("Copy code & open GitHub") }
+                        TextButton(onClick={ login.checkApproval() }) { Text("I've authorized") }
+                    }
+                    if(status.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text(status.message.orEmpty())
                 }
             },
-            confirmButton = {
-                TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(code.verificationUri))) }) {
-                    Text("Open GitHub")
-                }
-            },
-            dismissButton = { TextButton(onClick = onDismiss) { Text("Hide") } },
-        )
+            confirmButton={TextButton(onClick=hide) { Text(if(status.failed) "Close" else "Hide") }},
+            dismissButton={TextButton(onClick={ if(status.failed) login.start() else login.cancel() }) {
+                Text(if(status.failed) "Retry" else "Cancel sign-in")
+            }})
     }
 
     @Composable
@@ -1485,9 +1502,20 @@ class MainActivity : ComponentActivity() {
         var storage by rememberSaveable { mutableStateOf(false) }
         var setup by remember { mutableStateOf<String?>(null) }
         var remove by remember { mutableStateOf<SavedDriver?>(null) }
+        var forget by remember { mutableStateOf<SavedDriver?>(null) }
+        forget?.let { entry ->
+            AlertDialog(onDismissRequest={forget=null},title={Text("Forget this driver?")},
+                text={Text(entry.asset.name+"\nRemoves the library entry and test history. Any downloaded file stays in your folder.")},
+                confirmButton={TextButton(onClick={
+                    forget=null
+                    undo=entry
+                    library.forget(entry.asset.downloadUrl)
+                    uiState=uiState.copy(library=library.all(),message="Entry forgotten. Files left untouched.")
+                }) {Text("Forget")}},dismissButton={TextButton(onClick={forget=null}) {Text("Cancel")}})
+        }
         remove?.let { entry ->
             AlertDialog(onDismissRequest={remove=null},title={Text("Delete downloaded archive?")},
-                text={Text(entry.asset.name+"\nThis removes the file permanently. Game history will stay.")},
+                text={Text(entry.creator+"/"+entry.asset.name+"\nPermanently deletes this file. Keeps your library entry and game history." + if(entry.asset.sha256==null) "\nNo checksum available. Only the folder, file name and size can be checked." else "")},
                 confirmButton={ TextButton(onClick={
                     remove=null
                     io {
@@ -1497,8 +1525,13 @@ class MainActivity : ComponentActivity() {
                         check(folder.authority==archive.authority && android.provider.DocumentsContract.getTreeDocumentId(folder)==android.provider.DocumentsContract.getTreeDocumentId(archive)) { "Relink the original folder first" }
                         val references = library.all().filter { it.documentUri==uri }
                         check(references.size==1 && references.single()==entry && !entry.pinned) { "File shared, pinned or changed. Refresh the library." }
-                        val doc=androidx.documentfile.provider.DocumentFile.fromSingleUri(this@MainActivity,archive)
-                        check(doc?.isFile==true && DriverDownloader(this@MainActivity).verify(doc,entry.asset) && doc.name?.endsWith(DriverCatalog.safeFileName(entry.asset.name))==true && doc.delete()) { "Could not delete this file" }
+                        val directory=androidx.documentfile.provider.DocumentFile.fromTreeUri(this@MainActivity,folder)
+                            ?.findFile(DriverCatalog.safeFileName(entry.creator))
+                        val doc=directory?.listFiles()?.singleOrNull { it.uri==archive }
+                        check(doc!=null && doc.isFile && validArchiveName(doc.name.orEmpty(),entry.asset) &&
+                            entry.asset.sizeBytes>0 && doc.length()==entry.asset.sizeBytes) { "Archive missing or changed. No file deleted." }
+                        check(entry.asset.sha256==null || DriverDownloader(this@MainActivity).verify(doc,entry.asset)) { "Checksum changed. No file deleted." }
+                        check(library.all().filter { it.documentUri==uri }==references && doc.delete()) { "Could not delete this file" }
                         library.detach(uri)
                         preferences.downloadedUrls=preferences.downloadedUrls-entry.asset.downloadUrl
                         "Archive removed"
@@ -1593,8 +1626,6 @@ class MainActivity : ComponentActivity() {
                                 }
                             } }) { Text("Check file") }
                             if((copies[entry.asset.sha256]?.map { it.documentUri }?.distinct()?.size ?: 0) > 1) Text("Matching checksum in library",color=Accent)
-                            if(entry.asset.sha256!=null && uiState.library.none { it.documentUri==entry.documentUri && it.pinned })
-                                TextButton(onClick={remove=entry}) { Text("Delete archive",color=Warning) }
                         }
                         entry.results.asReversed().forEach { r ->
                             Text("${r.game} • ${r.emulator} • ${r.gpu} • ${r.verdict.label} • ${r.date.take(10)}",color=OnSurface)
@@ -1615,11 +1646,13 @@ class MainActivity : ComponentActivity() {
                             TextButton(onClick = { download(entry.creator, entry.asset, entry.releaseTitle, entry.releaseUrl,true) }, enabled = entry.asset.downloadUrl !in uiState.downloadingUrls) {
                                 Text(if (entry.asset.downloadUrl in uiState.downloadingUrls) "Downloading…" else if (entry.documentUri == null) "Download" else "Download again")
                             }
-                            TextButton(onClick = {
-                                undo=entry
-                                library.forget(entry.asset.downloadUrl)
-                                uiState = uiState.copy(library = library.all(), message = "Removed from library. The downloaded file is still in your folder.")
-                            },enabled=!entry.pinned) { Text("Forget") }
+                            if(entry.documentUri!=null) {
+                                TextButton(onClick={remove=entry}, enabled=!entry.pinned && entry.asset.downloadUrl !in uiState.downloadingUrls) {
+                                    Text("Delete file")
+                                }
+                            }
+                            TextButton(onClick={forget=entry},enabled=!entry.pinned) { Text("Forget") }
+                            if(entry.pinned) Text("Unpin to delete or forget",color=Muted,fontSize=12.sp)
                         }
                     }
                 }

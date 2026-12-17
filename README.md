@@ -4,7 +4,14 @@ Driver Driver is a handheld-first Android app for discovering and downloading em
 
 [Download the latest APK](https://github.com/chosen-man/driver-driver/releases/latest)
 
-## New in 0.9.0
+## 0.9.1 release candidate
+
+- **Creators** separates the device shortlist from **All creators**. This is a curated catalog. Changing views keeps your existing selections. Use **Suggest a creator** to review a public GitHub issue before sending it, or use **+** to follow a repository locally.
+- A fresh Pocket Duo setup on Adreno 722 selects [Turnip Duo](https://github.com/sherft2607/turnip-adreno722-duo), [Vauzi](https://github.com/Vauzi-17/710) and [faux123](https://github.com/faux123/turnip-faux123-driver). Upgraders can enable these in Creators. [Banner](https://github.com/The412Banner/Banners-Turnip) has experimental 722 packages and [ARMSX2](https://github.com/bmdhacks/armsx2-turnip) targets that emulator. These five additions start in notification mode. Review experimental and emulator-specific builds manually.
+- In **My drivers**, **Delete file** removes a linked archive while retaining your history. **Forget** removes the library record and keeps the archive. Pinned files must be unpinned first. If no published checksum exists, review the folder, name and size carefully.
+- GitHub sign-in can continue after you hide the dialog or switch apps. Reopen it with **View code**, or choose **Cancel sign-in** to stop checking. Temporary codes are encrypted on device.
+
+## 0.9.0 highlights
 
 - The new DD mark and compact landscape header leave more room for the first driver. Use **Creators** to toggle repositories and **+** to add one. **Older releases** expands the search up to 96 releases per enabled source.
 - Compare two releases by selecting **Compare** on one and **Compare now** on another. Check the creator's notes before using an archive. Filtering out GitHub prereleases follows the creator's label.
@@ -36,7 +43,7 @@ Notes are stored locally and survive app upgrades. Export or import the My drive
 
 ## Features
 
-- Ranks a curated starter catalog by live GitHub star counts.
+- Shows GitHub star counts for sources that have been loaded.
 - Includes KIMCHI, StevenMXZ, whitebelyash, WinNative, Mr Purple, and Mesa Android sources.
 - Reads the newest releases from each selected creator.
 - Lists ZIP and adpkg assets with file size and GPU matching information.
