@@ -4,7 +4,7 @@ Driver Driver is a handheld-first Android app for discovering and downloading em
 
 [Download the latest APK](https://github.com/chosen-man/driver-driver/releases/latest)
 
-## 0.9.1 release candidate
+## New in 0.9.1
 
 - **Creators** separates the device shortlist from **All creators**. This is a curated catalog. Changing views keeps your existing selections. Use **Suggest a creator** to review a public GitHub issue before sending it, or use **+** to follow a repository locally.
 - A fresh Pocket Duo setup on Adreno 722 selects [Turnip Duo](https://github.com/sherft2607/turnip-adreno722-duo), [Vauzi](https://github.com/Vauzi-17/710) and [faux123](https://github.com/faux123/turnip-faux123-driver). Upgraders can enable these in Creators. [Banner](https://github.com/The412Banner/Banners-Turnip) has experimental 722 packages and [ARMSX2](https://github.com/bmdhacks/armsx2-turnip) targets that emulator. These five additions start in notification mode. Review experimental and emulator-specific builds manually.
