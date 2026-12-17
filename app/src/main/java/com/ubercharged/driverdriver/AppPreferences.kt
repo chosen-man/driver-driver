@@ -79,8 +79,21 @@ class AppPreferences(context: Context) {
         get() = prefs.getString("last_catalog_check", null)
         set(value) { prefs.edit().putString("last_catalog_check", value).apply() }
 
-    fun markDownloaded(url: String) = synchronized(downloadLock) {
+    fun markDownloaded(url: String, folder:Uri) = synchronized(downloadLock) {
+        if(destinationUri!=folder) return@synchronized
         downloadedUrls = downloadedUrls + url
+    }
+
+    fun rule(repo:String) = prefs.getString("rule:$repo","Download") ?: "Download"
+    fun rule(repo:String,value:String) = prefs.edit().putString("rule:$repo",value).apply()
+    fun unmetered(repo:String) = prefs.getBoolean("unmetered:$repo",false)
+    fun unmetered(repo:String,value:Boolean) = prefs.edit().putBoolean("unmetered:$repo",value).apply()
+    fun limit(repo:String) = prefs.getInt("limit:$repo",0)
+    fun limit(repo:String,value:Int) = prefs.edit().putInt("limit:$repo",value).apply()
+    fun notified(repo:String,tag:String):Boolean {
+        if(prefs.getString("seen:$repo",null)==tag) return true
+        prefs.edit().putString("seen:$repo",tag).apply()
+        return false
     }
 
     fun enableNewCuratedSources() {

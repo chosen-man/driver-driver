@@ -106,9 +106,11 @@ class GitHubDeviceAuth(private val clientId: String) {
     fun loadUser(token: String): String {
         val connection = URL("https://api.github.com/user").openConnection() as HttpURLConnection
         return try {
+            connection.connectTimeout=15000
+            connection.readTimeout=30000
             connection.setRequestProperty("Authorization", "Bearer $token")
             connection.setRequestProperty("Accept", "application/vnd.github+json")
-            connection.setRequestProperty("User-Agent", "DriverDriver-Android/0.2")
+            connection.setRequestProperty("User-Agent", "DriverDriver-Android/0.9")
             check(connection.responseCode in 200..299) { "GitHub did not accept the new session." }
             JSONObject(connection.inputStream.bufferedReader().use { it.readText() }).getString("login")
         } finally { connection.disconnect() }

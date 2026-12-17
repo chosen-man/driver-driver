@@ -32,15 +32,45 @@ object DeviceAdvisor {
         return release.assets.any { isAssetRecommended(release, it, profile) }
     }
 
-    fun isAssetRecommended(release: DriverRelease, asset: DriverAsset, profile: DeviceProfile): Boolean {
-        val generation = profile.adrenoGeneration ?: return true
-        val pattern = Regex("(?:adreno[ _-]?|a)([678])(?:xx|\\d{2})")
-        val name = asset.name.lowercase()
-        val text = if (pattern.containsMatchIn(name)) name else "${release.title} ${release.tag} $name".lowercase()
-        val explicitGenerations = pattern.findAll(text)
-            .mapNotNull { it.groupValues[1].toIntOrNull() }
-            .toSet()
-        return explicitGenerations.isEmpty() || generation in explicitGenerations || "unified" in text
+    private val family = Regex("""(?i)(?:adreno[ _-]?|a)([678])(?:xx|\d{2})|\bgen[ _-]?([678])\b|_gen([678])""")
+    private val otherPlatform = Regex("""(?i)(?:^|[^a-z])(linux|glibc|windows|win32|macos|x86_64)(?:[^a-z]|$)""")
+
+    enum class Match(val label:String) {
+        FAMILY("GPU family match"), UNIVERSAL("Creator labels this unified"),
+        UNKNOWN("GPU support unclear • check notes"), MISMATCH("Different GPU family"), OTHER("Other platform")
+    }
+
+    fun match(release: DriverRelease, asset: DriverAsset, profile: DeviceProfile): Match {
+        val text = "${release.title} ${release.tag} ${asset.name}"
+        if (otherPlatform.containsMatchIn(text)) return Match.OTHER
+        val generation = profile.adrenoGeneration ?: return Match.UNKNOWN
+        val fileSpecific = family.containsMatchIn(asset.name)
+        val hints = if (fileSpecific) asset.name else text
+        val families = family.findAll(hints).flatMap { it.groupValues.drop(1) }.mapNotNull { it.toIntOrNull() }.toSet()
+        return when {
+            generation in families -> Match.FAMILY
+            families.isNotEmpty() -> Match.MISMATCH
+            hints.contains("unified", true) || hints.contains("Axxx", true) -> Match.UNIVERSAL
+            else -> Match.UNKNOWN
+        }
+    }
+
+    fun isAssetRecommended(release: DriverRelease, asset: DriverAsset, profile: DeviceProfile) =
+        match(release, asset, profile) !in setOf(Match.OTHER, Match.MISMATCH)
+
+    fun eligible(releases:List<DriverRelease>, profile:DeviceProfile, stable:Boolean, recommended:Boolean,
+                 latest:Boolean, query:String = "", unattended:Boolean = false):List<DriverRelease> {
+        val result = releases.filter { !stable || !it.prerelease }.mapNotNull { release ->
+            val all = listOf(release.title, release.sourceName, release.tag, release.sourceRepo).any { it.contains(query,true) }
+            val files = release.assets.filter {
+                val m = match(release,it,profile)
+                (all || it.name.contains(query,true)) && m != Match.OTHER &&
+                    (!recommended || m != Match.MISMATCH) &&
+                    (!unattended || m == Match.FAMILY || m == Match.UNIVERSAL)
+            }
+            if (files.isEmpty()) null else release.copy(assets = files)
+        }
+        return if (latest) result.distinctBy { it.sourceRepo } else result
     }
 
     @Suppress("DEPRECATION")

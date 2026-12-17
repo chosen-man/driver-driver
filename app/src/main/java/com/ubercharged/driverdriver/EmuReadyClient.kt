@@ -25,9 +25,13 @@ class EmuReadyClient {
         }
     }
 
-    fun reports(gameId: String): List<CommunityReport> = objects(
-        get("listings.byGame", JSONObject().put("gameId", gameId)).optJSONArray("listings")
-    ).filter { it.optString("status") == "APPROVED" }.map(::parseReport)
+    data class Page(val rows:List<CommunityReport>, val total:Int, val more:Boolean)
+    fun reports(gameId: String, page:Int = 1): Page {
+        val data = get("listings.get", JSONObject().put("gameIds", JSONArray().put(gameId)).put("page",page).put("limit",50))
+        val meta = data.getJSONObject("pagination")
+        return Page(objects(data.getJSONArray("listings")).filter { it.optString("status") == "APPROVED" }.map(::parseReport),
+            meta.getInt("total"),meta.optBoolean("hasNextPage"))
+    }
 
     fun detail(id: String): CommunityReport = parseReport(get("listings.byId", JSONObject().put("id", id)))
 
@@ -38,7 +42,7 @@ class EmuReadyClient {
         val connection = URL("https://www.emuready.com/api/mobile/trpc/$route?input=$encoded").openConnection() as HttpURLConnection
         connection.connectTimeout = 15000
         connection.readTimeout = 20000
-        connection.setRequestProperty("User-Agent", "DriverDriver/0.8 (https://github.com/chosen-man/driver-driver)")
+        connection.setRequestProperty("User-Agent", "DriverDriver/0.9 (https://github.com/chosen-man/driver-driver)")
         connection.setRequestProperty("Accept", "application/json")
         return try {
             check(connection.responseCode in 200..299) { "EmuReady is unavailable (HTTP ${connection.responseCode}). Try again later or open EmuReady." }
@@ -73,7 +77,15 @@ class EmuReadyClient {
             if (driver.isBlank()) return emptyList()
             // Only an explicit archive filename is eligible. Never guess from version numbers.
             val filenames = driver.split("|||").map { it.trim() }.filter { DriverCatalog.isDriverAsset(it) }.toSet()
-            return releases.flatMap { release -> release.assets.filter { it.name in filenames }.map { release to it } }
+            val candidates = releases.flatMap { release -> release.assets.filter { it.name in filenames }.map { release to it } }
+            val creator = driver.substringAfter("[","").substringBefore("]").trim()
+            fun normalized(s:String) = s.lowercase().filter { it.isLetterOrDigit() }
+            val named = candidates.filter {
+                val name = normalized(it.first.sourceName)
+                (name.isNotEmpty() && normalized(creator) in setOf(name,name+"turnip")) ||
+                    creator.equals(it.first.sourceRepo.substringBefore('/'),true)
+            }
+            return (if (creator.isEmpty()) candidates else named).singleOrNull()?.let { listOf(it) }.orEmpty()
         }
     }
 }

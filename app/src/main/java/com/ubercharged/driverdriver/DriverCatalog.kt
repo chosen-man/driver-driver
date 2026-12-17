@@ -35,7 +35,7 @@ object DriverCatalog {
     )
 
     fun isValidRepo(value: String): Boolean =
-        value.matches(Regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"))
+        value.matches(Regex("^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}$")) && value.substringAfter('/') !in setOf(".", "..")
 
     fun enabledSources(sources: List<DriverSource>): List<DriverSource> =
         sources.filter { it.enabled }

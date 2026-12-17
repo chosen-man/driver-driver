@@ -5,8 +5,22 @@ import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 
 class DriverDownloader(private val context: Context, private val client: GitHubClient = GitHubClient()) {
+    fun verify(doc:DocumentFile,asset:DriverAsset,cancelled:()->Boolean={false}):Boolean {
+        if (asset.sha256 == null || doc.length()!=asset.sizeBytes || !doc.isFile) return false
+        val digest=java.security.MessageDigest.getInstance("SHA-256")
+        context.contentResolver.openInputStream(doc.uri)?.use {
+            val buf=ByteArray(65536)
+            while(true) {
+                if(cancelled()) throw java.io.InterruptedIOException("Download cancelled")
+                val n=it.read(buf)
+                if(n<0) break
+                digest.update(buf,0,n)
+            }
+        } ?: return false
+        return digest.digest().joinToString("") { "%02x".format(it) }.equals(asset.sha256,true)
+    }
     data class SavedFile(val path: String, val uri: String)
-    fun download(destination: Uri, creator: String, asset: DriverAsset, cancelled: () -> Boolean = { false }, progress: (Long) -> Unit = {}): SavedFile = synchronized(lock) {
+    fun download(destination: Uri, creator: String, asset: DriverAsset, force:Boolean = false, cancelled: () -> Boolean = { false }, progress: (Long) -> Unit = {}): SavedFile = synchronized(lock) {
         if (cancelled()) throw java.io.InterruptedIOException("Download cancelled")
         val rootDirectory = DocumentFile.fromTreeUri(context, destination)
             ?: error("The selected folder is no longer available")
@@ -21,8 +35,9 @@ class DriverDownloader(private val context: Context, private val client: GitHubC
             ?: error("Could not create the $creatorName folder")
 
         var name = DriverCatalog.safeFileName(asset.name)
-        var existing = directory.findFile(name)
-        if (existing != null && existing.length() == asset.sizeBytes && asset.sizeBytes > 0) {
+        fun verified(doc:DocumentFile) = !force && verify(doc,asset,cancelled)
+        val existing = directory.findFile(name)
+        if (existing != null && verified(existing)) {
             return SavedFile("$creatorName/$name", existing.uri.toString())
         }
 
@@ -30,13 +45,17 @@ class DriverDownloader(private val context: Context, private val client: GitHubC
         if (existing != null) {
             name = "${asset.id}-$name"
             var suffix = 1
-            while (directory.findFile(name) != null) { name = "${asset.id}-${suffix++}-${DriverCatalog.safeFileName(asset.name)}" }
+            while (true) {
+                val collision=directory.findFile(name) ?: break
+                if(verified(collision)) return SavedFile("$creatorName/$name",collision.uri.toString())
+                name = "${asset.id}-${suffix++}-${DriverCatalog.safeFileName(asset.name)}" }
         }
 
         val partialName = "$name.${java.util.UUID.randomUUID()}.download"
         val partial = directory.createFile("application/octet-stream", partialName)
             ?: error("Could not create the download file")
 
+        var renamed=false
         try {
             val (connection, input) = client.openDownload(asset.downloadUrl)
             try {
@@ -53,12 +72,14 @@ class DriverDownloader(private val context: Context, private val client: GitHubC
                     } ?: error("Could not open the selected folder")
                 }
             } finally { connection.disconnect() }
+            if(cancelled()) throw java.io.InterruptedIOException("Download cancelled")
             check(partial.renameTo(name)) { "Could not finalize $name" }
-            val finalized = directory.findFile(name)
+            renamed=true
+            val finalized = partial.takeIf { it.isFile && it.name==name } ?: directory.findFile(name)
                 ?: error("Could not locate the completed download")
             return SavedFile("$creatorName/$name", finalized.uri.toString())
         } catch (error: Exception) {
-            partial.delete()
+            if (!renamed) partial.delete()
             throw error
         }
     }

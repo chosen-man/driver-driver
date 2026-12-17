@@ -4,7 +4,20 @@ Driver Driver is a handheld-first Android app for discovering and downloading em
 
 [Download the latest APK](https://github.com/chosen-man/driver-driver/releases/latest)
 
-## New in 0.8.0
+## 0.9.0 release candidate
+
+The download link above points to the published version. These changes are in the 0.9.0 development build.
+
+- The new DD mark and compact landscape header leave more room for the first driver. Use **Creators** to toggle repositories and **+** to add one. **Older releases** expands the search up to 96 releases per enabled source.
+- Compare two releases by selecting **Compare** on one and **Compare now** on another. Check the creator's notes before using an archive. Filtering out GitHub prereleases follows the creator's label.
+- **Games** loads 50 reports per page. Bookmark a report independently of matching files, or log your own test against an exact archive match. Share a supported GitHub release tag or EmuReady listing to Driver Driver to review it.
+- **My drivers** keeps game and emulator results, pins, and a preview of the text shared with other players. Setup sharing excludes private test notes. Use **Storage & backup** to inspect linked files and merge backups. Bookmarks are local to this device and separate from the library export.
+- Manual downloads use WorkManager and survive activity recreation. Selecting **Again** requests a fresh copy. Reuse requires a matching published checksum. Choose the resulting archive inside your emulator.
+- Under **Settings**, configure each creator's automatic downloads, notifications, preferred build and size limit. Custom creators start in notification mode. Global automatic updates must be enabled. Grant notification permission for alerts. Ambiguous builds require review.
+
+For a separate test installation, build with `bash gradlew assembleDebug -PDRIVER_DRIVER_PREVIEW=true`.
+
+## 0.8.0 highlights
 
 - **New app mark:** a custom stepped DD monogram, used consistently in the app, launcher and splash screen.
 - **My drivers:** save releases for later, keep downloaded files together, record the games and emulator you tested, and mark a driver as known good or problematic. Search by game, filename, creator or notes.
@@ -13,18 +26,18 @@ Driver Driver is a handheld-first Android app for discovering and downloading em
 - **Better browsing:** dedicated tabs, collapsible setup, release notes, stable-only filtering, immediate saved-catalog browsing and visible errors for individual sources. Refreshes use GitHub's conditional requests.
 - **Background updates:** respect stable-release and GPU filters, optionally wait for an unmetered connection, save successful downloads to My drivers, and show the last update result in Settings.
 
-Game reports are community observations, not guarantees of compatibility. Matching a filename does not establish that two devices will behave identically. The current integration searches the first 20 game results and the reports returned by EmuReady; refine the title or open EmuReady for more. Driver Driver is not affiliated with or endorsed by EmuReady.
+Game reports are community observations, not guarantees of compatibility. Matching a filename does not establish that two devices will behave identically. The current integration searches the first 20 game results and additional pages of reports on request. Driver Driver is not affiliated with or endorsed by EmuReady.
 
 The Games tab sends search text and selected game/report IDs to EmuReady only when requested. It uses their [public integration API](https://www.emuready.com/docs/api/reference), caches responses briefly in memory, and never sends your GitHub token, local notes, or driver library. Read [EmuReady's privacy policy](https://www.emuready.com/privacy). No EmuReady login is required for browsing.
 
-Notes are stored locally and survive app upgrades. Export or import the My drivers library as JSON from its tab; imports merge with the existing library and preserve current entries when archive URLs collide. Imports can also recover a library that could not be read. Exports include saved file references, but these may not work on another device. Uninstalling Driver Driver removes its local notes. Forgetting a library entry does not delete the driver archive from your chosen folder. Files downloaded before 0.8.0 can be added to the library by downloading them again; their existing files are reused when the size matches.
+Notes are stored locally and survive app upgrades. Export or import the My drivers library as JSON from its tab; imports merge with the existing library and preserve current entries when archive URLs collide. Imports can also recover a library that could not be read. Imports ignore file references and recheck archive identity on GitHub before downloading. Uninstalling Driver Driver removes its local notes. Forgetting a library entry does not delete the driver archive from your chosen folder. Files downloaded before 0.8.0 can be added to the library by downloading them again; reuse requires a verified checksum.
 
 ## Features
 
 - Ranks a curated starter catalog by live GitHub star counts.
 - Includes KIMCHI, StevenMXZ, whitebelyash, WinNative, Mr Purple, and Mesa Android sources.
 - Reads the newest releases from each selected creator.
-- Lists ZIP and adpkg assets with file size and download count.
+- Lists ZIP and adpkg assets with file size and GPU matching information.
 - Lets the user add any public GitHub `owner/repository` source.
 - Shows a short first-use guide for custom sources with a persistent **Don't show again** option.
 - Saves packages to a folder chosen with Android's Storage Access Framework.
@@ -42,18 +55,12 @@ Notes are stored locally and survive app upgrades. Export or import the My drive
 - Credits Chosen Man Studio in the app footer and links to `https://chosenman.studio`.
 - Writes through a `.download` file and verifies the published byte count before finalizing a file.
 
-## Screenshots
+## Screenshots from the Retroid Pocket 6
 
-<table>
-  <tr>
-    <td><img src="docs/screenshots/home-v0.8.png" alt="Driver Driver 0.8 home screen and DD logo" /></td>
-    <td><img src="docs/screenshots/library-v0.8.png" alt="My drivers library with downloaded archives" /></td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/driver-help.png" alt="Driver help guide" /></td>
-    <td><img src="docs/screenshots/settings.png" alt="Appearance and Rambo Mode settings" /></td>
-  </tr>
-</table>
+| Drivers | My drivers |
+| --- | --- |
+| ![Driver browser](docs/screenshots/home-090.png) | ![Library](docs/screenshots/library-090.png) |
+| ![Driver help](docs/screenshots/help-090.png) | ![Settings](docs/screenshots/settings-090.png) |
 
 ## Build
 

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="64dp" android:height="64dp" android:viewportWidth="64" android:viewportHeight="64">
-    <!-- Two bespoke, stepped D forms: driver versions stacked forward. -->
+    <!-- The shared baseline and open counters keep both Ds legible at small sizes. -->
     <path android:fillColor="#A6FF4D" android:fillType="evenOdd"
-        android:pathData="M11,18H23L33,28L29,47L19,55H3ZM18,28L14,45H17L20,42L22,32L19,28ZM39,9H51L61,19L57,38L47,46H31ZM46,19L42,36H45L48,33L50,23L47,19Z" />
+        android:pathData="M10 15H24C31 15 35 19 33 27L30 39Q27 49 17 49H2L7 29H16L13 41H17Q20.5 41 21.5 37L24 27Q25 23 21 23H8ZM34 15H49C58 15 63 20 61 29L59 37Q56 49 44 49H29Q33 45 34 40L37 29H46L43 41H44Q49 41 50 36L52 28Q53 23 48 23H37Q37 18 34 15Z" />
 </vector>

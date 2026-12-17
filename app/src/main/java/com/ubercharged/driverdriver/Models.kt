@@ -78,7 +78,11 @@ data class SavedDriver(
     val emulator: String = "",
     val notes: String = "",
     val verdict: DriverVerdict = DriverVerdict.UNTESTED,
+    val pinned: Boolean = false,
+    val results: List<GameResult> = emptyList(),
 )
+
+data class GameResult(val game:String, val emulator:String, val gpu:String, val verdict:DriverVerdict, val notes:String, val date:String)
 
 enum class DriverVerdict(val label: String) {
     UNTESTED("Not tested"), WORKS("Known good"), ISSUES("Has issues")
