@@ -45,22 +45,23 @@ private val destinations = listOf(
 )
 
 @Composable
-internal fun Brand(modifier: Modifier = Modifier) {
+internal fun Brand(modifier: Modifier = Modifier, compact: Boolean = false) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         if (LocalFieldMode.current) FieldPatch()
-        else Icon(painterResource(R.drawable.driver_mark), null, tint = Accent, modifier = Modifier.size(43.dp))
-        Spacer(Modifier.width(9.dp))
+        else Icon(painterResource(R.drawable.driver_mark), null, tint = Accent, modifier = Modifier.size(if (compact) 36.dp else 43.dp))
+        Spacer(Modifier.width(if (compact) 6.dp else 9.dp))
         Text(buildAnnotatedString {
             append("Driver")
             withStyle(SpanStyle(color = Accent)) { append(" Driver") }
-        }, color = OnSurface, style = type.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }, color = OnSurface, style = if (compact) type.titleMedium else type.titleLarge,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable
 internal fun DriverHeader(
     selected: String, inline: Boolean, select: (String) -> Unit,
-    coffee: () -> Unit, help: () -> Unit, settings: () -> Unit,
+    star: () -> Unit, coffee: () -> Unit, help: () -> Unit, settings: () -> Unit,
 ) {
     Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
         if (inline) {
@@ -84,10 +85,15 @@ internal fun DriverHeader(
             Spacer(Modifier.weight(1f))
         } else {
             BoxWithConstraints(Modifier.weight(1f)) {
-                if (maxWidth >= 62.dp + 132.dp * LocalDensity.current.fontScale) Brand()
+                val scale = LocalDensity.current.fontScale
+                if (maxWidth >= 62.dp + 132.dp * scale) Brand()
+                else if (maxWidth >= 52.dp + 102.dp * scale) Brand(compact = true)
                 else if (LocalFieldMode.current) FieldPatch()
                 else Icon(painterResource(R.drawable.driver_mark), "Driver Driver", Modifier.size(44.dp), tint = Accent)
             }
+        }
+        IconButton(onClick = star) {
+            Icon(Icons.Outlined.StarOutline, "Star Driver Driver on GitHub", tint = Accent, modifier = Modifier.size(23.dp))
         }
         IconButton(onClick = coffee) { Icon(Icons.Outlined.Coffee, "Buy me a coffee", tint = Muted, modifier = Modifier.size(21.dp)) }
         IconButton(onClick = help) { Icon(Icons.AutoMirrored.Outlined.HelpOutline, "Help", tint = Muted, modifier = Modifier.size(22.dp)) }

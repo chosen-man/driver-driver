@@ -268,6 +268,7 @@ On smaller screens, **Drivers**, **My drivers** and **Games** sit along the bott
 
 - **?** opens the quick guide. You’ll also find the optional Rambo Mode under **Settings → Appearance**.
 - Share a GitHub release tag link or EmuReady report link to Driver Driver from Android's share menu to review it.
+- In builds after 0.9.2, tap the **star** beside the coffee cup or **Star Driver Driver on GitHub** in the GitHub panel. GitHub opens the [project](https://github.com/chosen-man/driver-driver). Tap **Star** there if you’d like to support it. If you already see **Starred**, you’re all set. The app’s sign-in permissions stay the same.
 - The coffee cup opens [Buy me a coffee](https://www.paypal.com/donate?hosted_button_id=4FWKFJTKDMCJJ). Donations are optional.
 
 ## Project information
@@ -304,7 +305,7 @@ Official release builds are signed with the private Driver Driver release key. T
 - `DRIVER_DRIVER_KEY_ALIAS`
 - `DRIVER_DRIVER_KEY_PASSWORD`
 
-Release builds use R8 and resource shrinking. Keep the matching `app/build/outputs/mapping/release/mapping.txt` privately for crash reports. Publish the signed APK as `Driver-Driver-vX.Y.Z.apk` on a full `vX.Y.Z` release marked latest. The app checks for that file and tag together.
+Release builds use R8 and resource shrinking. Keep the matching `app/build/outputs/mapping/release/mapping.txt` privately for crash reports. Publish the signed APK as `Driver-Driver-vX.Y.Z.apk` on a full `vX.Y.Z` release marked latest. The app and [website](https://chosenman.studio/driver-driver/) both look for that file and tag together. The website updates the download link automatically.
 
 With those variables set, run `bash gradlew :app:assembleRelease`. Without them, Gradle can still create an unsigned release build for local inspection, but it must not be distributed as an official Driver Driver release.
 

@@ -631,7 +631,7 @@ class MainActivity : ComponentActivity() {
             val insets = WindowInsets.safeDrawing.asPaddingValues()
             val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
             val usableWidth = maxWidth - insets.calculateStartPadding(direction) - insets.calculateEndPadding(direction)
-            val inline = usableWidth >= 460.dp + 305.dp * LocalDensity.current.fontScale
+            val inline = usableWidth >= 508.dp + 305.dp * LocalDensity.current.fontScale
             val fieldRail = usableWidth >= 680.dp && maxWidth > maxHeight
             val selectTab: (String) -> Unit = { selectedTab = it }
             if (uiState.ramboMode) FieldBackground(Modifier.matchParentSize(), fieldRail)
@@ -643,7 +643,9 @@ class MainActivity : ComponentActivity() {
                     Column(Modifier.background(if (uiState.ramboMode) Panel.copy(alpha = .85f) else Panel)
                         .statusBarsPadding().fillMaxWidth()) {
                         Column(Modifier.padding(horizontal = if (inline) 20.dp else 12.dp)) {
-                            DriverHeader(selectedTab, inline, selectTab, ::openDonation, { showHelp = true }, { showSettings = true })
+                            DriverHeader(selectedTab, inline, selectTab,
+                                star = { openProjectOnGitHub() }, coffee = ::openDonation,
+                                help = { showHelp = true }, settings = { showSettings = true })
                             AppUpdateBanner(appUpdates)
                             uiState.message?.let { message ->
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1145,6 +1147,14 @@ class MainActivity : ComponentActivity() {
                     onClick = { if (uiState.githubUser == null) beginGitHubSignIn() else signOutGitHub() },
                 ) { Text(if(loginStatus.busy) "View code" else if (uiState.githubUser == null) "Sign in" else "Sign out") }
             }
+            HorizontalDivider(color = Line)
+            TextButton(onClick = { openProjectOnGitHub() }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Outlined.StarOutline, null, Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Star Driver Driver on GitHub", style = type.labelLarge, modifier = Modifier.weight(1f, fill = false))
+                Spacer(Modifier.width(8.dp))
+                Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, Modifier.size(16.dp))
+            }
         }
     }
 
@@ -1174,7 +1184,7 @@ class MainActivity : ComponentActivity() {
                     OutlinedTextField(repo,{repo=it.take(170)},singleLine=true,label={Text("owner/repository")})
                 }},
                 confirmButton={TextButton(enabled=DriverCatalog.isValidRepo(name),onClick={
-                    val url="https://github.com/chosen-man/driver-driver/issues/new".toUri().buildUpon()
+                    val url="$DRIVER_DRIVER_GITHUB/issues/new".toUri().buildUpon()
                         .appendQueryParameter("title","Creator suggestion • $name")
                         .appendQueryParameter("body","Please review https://github.com/$name/releases for the creator list.").build()
                     suggest=false

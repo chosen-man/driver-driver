@@ -1,7 +1,9 @@
 package com.ubercharged.driverdriver
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.net.toUri
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -23,6 +25,18 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.DateFormat
 import java.util.Date
+
+// GitHub handles authentication and the actual Star button. Keep app sign-in read-only.
+internal fun Context.openProjectOnGitHub() {
+    try {
+        CustomTabsIntent.Builder().setShowTitle(true).build()
+            .launchUrl(this, DRIVER_DRIVER_GITHUB.toUri())
+    } catch (_: ActivityNotFoundException) {
+        openWebLink(DRIVER_DRIVER_GITHUB)
+    } catch (_: SecurityException) {
+        openWebLink(DRIVER_DRIVER_GITHUB)
+    }
+}
 
 internal fun Context.openWebLink(url: String) {
     try {

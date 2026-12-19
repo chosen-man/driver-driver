@@ -6,13 +6,13 @@ import java.net.URL
 import java.util.concurrent.TimeUnit
 
 private const val REPOSITORY = "chosen-man/driver-driver"
-private const val PROJECT = "https://github.com/$REPOSITORY"
+internal const val DRIVER_DRIVER_GITHUB = "https://github.com/$REPOSITORY"
 private val versionPattern = Regex("""(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})""")
 
 /** Only the production APK on the project's stable GitHub release is advertised. */
 @ConsistentCopyVisibility
 data class AppRelease private constructor(val version: String) {
-    val page: String get() = "$PROJECT/releases/tag/v$version"
+    val page: String get() = "$DRIVER_DRIVER_GITHUB/releases/tag/v$version"
 
     fun newerThan(installed: String): Boolean {
         val local = parse(installed) ?: return false
@@ -40,7 +40,7 @@ data class AppRelease private constructor(val version: String) {
                     val asset = assets.optJSONObject(i) ?: return@any false
                     asset.optString("name") == name && asset.optString("state") == "uploaded" &&
                         asset.optLong("size") > 0 &&
-                        asset.optString("browser_download_url") == "$PROJECT/releases/download/$tag/$name"
+                        asset.optString("browser_download_url") == "$DRIVER_DRIVER_GITHUB/releases/download/$tag/$name"
                 }
             }
         }
