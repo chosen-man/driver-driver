@@ -1,6 +1,6 @@
 # Driver Driver
 
-Find and save graphics drivers for Android emulators. Keep track of which one worked for each game so you can find it again.
+Find and download Turnip and Qualcomm Adreno GPU drivers for Android emulators. Follow your favourite creators on GitHub and remember which build worked for each game.
 
 **[Download the latest APK](https://github.com/chosen-man/driver-driver/releases/latest)** · [First download](#first-download) · [Use it in an emulator](#use-it) · [Change the theme](#appearance) · [Fix a problem](#trouble) · [All releases](https://github.com/chosen-man/driver-driver/releases)
 
@@ -29,6 +29,8 @@ These examples use **Driver Driver 0.9.2** on a Retroid Pocket 6 and an Android 
 2. Under **Assets**, tap the file ending in **.apk**. For 0.9.2 that's `Driver-Driver-v0.9.2.apk`. The `.sha256` file is for checking the download. The source code ZIP is for developers.
 3. Open the APK from your downloads. If Android asks for permission to install from your browser or file manager, allow it for this install. You can turn that permission off again afterwards.
 4. Tap **Install** or **Update**, then **Open**. If you're updating, install over the previous GitHub version to keep your notes.
+
+**Already use Obtainium?** [Add Driver Driver to Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22com.ubercharged.driverdriver%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fchosen-man%2Fdriver-driver%22%2C%22author%22%3A%22chosen-man%22%2C%22name%22%3A%22Driver%20Driver%22%2C%22preferredApkIndex%22%3A0%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Afalse%7D%22%2C%22overrideSource%22%3A%22GitHub%22%7D) on your Android device to track new app releases. If the link stays in your browser, open **Add app** in Obtainium and paste `https://github.com/chosen-man/driver-driver`. Driver Driver handles the individual driver downloads.
 
 **The APK installs Driver Driver.** The ZIP or ADPKG you download next is the driver file your emulator will open.
 
@@ -317,5 +319,7 @@ Driver Driver is not affiliated with GitHub, EmuReady, emulator projects, hardwa
 The optional theme uses AI-generated jungle artwork. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for its source and licensing details.
 
 ## Studio
+
+If Driver Driver helped you get a game running, [give it a star on GitHub](https://github.com/chosen-man/driver-driver) to help other handheld owners find it.
 
 Built by [Chosen Man Studio](https://chosenman.studio). Support development through [Buy me a coffee](https://www.paypal.com/donate?hosted_button_id=4FWKFJTKDMCJJ).
