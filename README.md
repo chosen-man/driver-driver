@@ -57,7 +57,25 @@ A **creator** publishes drivers on GitHub. A **repository** is their project pag
 
 - **Retroid Pocket 6** — Look for **Adreno 740**. A file marked **7xx** targets a family of GPUs. Check the notes for any exclusions or a more specific model.
 - **Retroid Pocket Duo** — Look for **Adreno 722**. Fresh setups select [Turnip Duo](https://github.com/sherft2607/turnip-adreno722-duo), [Vauzi](https://github.com/Vauzi-17/710) and [faux123](https://github.com/faux123/turnip-faux123-driver). If you upgraded, you can enable them yourself. [Banner](https://github.com/The412Banner/Banners-Turnip) has experimental 722 builds and [ARMSX2](https://github.com/bmdhacks/armsx2-turnip) targets that emulator. Both are in **All creators**.
-- **Other devices** — Check the GPU shown in the app. If detection is wrong and you know your Adreno family, use **Settings → Device matching**. A manual selection changes the filter only. It can't make an incompatible file work.
+- **Other devices** — Check the GPU shown in the app. If detection is wrong and you know your Adreno family, use **Settings → Device matching**. A manual selection changes the family used for recommendations and automatic downloads. It can't confirm a specific model.
+
+#### Read the GPU label
+
+Tap **GPU match** in **Drivers** to narrow the list. This filter only changes what you see. Tap **Why?** beside a file to check how the app chose its label.
+
+| Label | How to use it |
+| --- | --- |
+| **Exact GPU** | The filename, release or a device-specific creator identifies your model. A game can still behave differently. |
+| **Family** | A file marked A7xx covers a group that includes the Adreno 740. Check the creator's exclusions. |
+| **Unified** | The creator uses one package for several models. Check that your model is included. |
+| **Experimental** | Read the notes for test builds, firmware or emulator requirements. |
+| **Unclear** | There's too little information to confirm support. Try another file if you're unsure. |
+
+**Recommended for your device** hides known mismatches. Experimental and unclear files remain available for manual review. Neither is downloaded automatically. If **Exact GPU** returns nothing, clear the GPU filter and look for a compatible family or unified build.
+
+![The RP6 shows seven unified files. One release also has a Gen8 build, but only its unified archive appears here.](docs/screenshots/guide/gpu-match.png)
+
+![Why shows the GPU detected on this device and the filename clue for a unified build.](docs/screenshots/guide/gpu-why.png)
 
 ### 4. Download one archive
 
@@ -184,16 +202,22 @@ Keep your code private. Driver Driver uses GitHub's device flow without requesti
 <a id="files"></a>
 ## Manage files and back up your notes
 
-Open **My drivers → Storage & backup**. Before moving devices or uninstalling the app, export your library and copy any driver files you want to keep.
+**My drivers** checks that linked files are still accessible and the right size when you return to the app. Tap **Show problems only** to see what needs attention.
+
+1. **Moved a file?** Tap **Relink** and pick the original archive, even if you renamed it. The app compares the contents against the saved checksum. A match reconnects the file read-only. To delete a relinked file, use Android's Files app.
+2. **Lost a file or changed its contents?** Tap **Download a new copy**. If the original upload is still available, the app saves it in the creator's folder. It leaves existing files alone. If an older download lacks a checksum, use this option to get a verifiable copy.
+3. **The creator changed the file at the same link?** Tap **Download as separate driver**. Your old entry keeps its tests and pin. Log a new test for the new file before relying on it. If you already saved the new version, look for **New file saved separately**.
+
+For a full check or a backup, open **My drivers → Storage & backup**. Before moving devices or uninstalling the app, export your library and copy any driver files you want to keep.
 
 ![Storage and backup tools showing Storage, Check all files, Export library and Import / merge.](docs/screenshots/guide/backup.png)
 
 | Task | Steps |
 | --- | --- |
-| Check downloads | Tap **Check all files**. **Verified** means the checksum matches. **Size only** means there's no published checksum to compare. Use **Show problems only** if any files need attention. |
-| Find a missing file | Tap **Storage** to see linked files, then **Check file**. If access changed, select the folder again. Use **Download again** if the file has moved or changed. |
-| Back up notes | Tap **Export library** and save the JSON file somewhere safe. It contains notes and file references, so keep it private. Copy the actual archive folder separately. |
-| Restore notes | Tap **Import / merge**, select the JSON file, review the counts and tap **Merge**. Existing entries win when archive URLs match. Imported records need a fresh download to link a local file. |
+| Check downloads | Tap **Check all files**. **Verified** means the checksum matches. The app uses GitHub's checksum when available, or a fingerprint saved during download. **Size only** means an older entry has neither. Use **Show problems only** if any files need attention. |
+| Find a missing file | Tap **Storage** to see linked files, then **Check file**. If access changed, select the folder again. Use **Relink** or **Download a new copy** to recover the archive. |
+| Back up notes | Tap **Export library** and save the JSON file somewhere safe. It contains game notes and GitHub links. Keep it private and copy the archive folder separately. The app checks the restore limits of 10,000 drivers and four million characters before asking where to save. |
+| Restore notes | Tap **Import / merge**, select the JSON file, review the counts and tap **Merge**. Existing notes win for the same archive. Different uploads at a reused URL stay separate. Relink matching files or download them again. |
 | Share a file | Tap **Share archive** to choose a receiving app. **Open** works if an installed app handles the file. You can always browse to the file inside your emulator. |
 
 ### Delete file or Forget?

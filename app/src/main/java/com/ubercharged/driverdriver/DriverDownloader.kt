@@ -19,8 +19,8 @@ class DriverDownloader(private val context: Context, private val client: GitHubC
         } ?: return false
         return digest.digest().joinToString("") { "%02x".format(it) }.equals(asset.sha256,true)
     }
-    data class SavedFile(val path: String, val uri: String)
-    fun download(destination: Uri, creator: String, asset: DriverAsset, force:Boolean = false, cancelled: () -> Boolean = { false }, progress: (Long) -> Unit = {}): SavedFile = synchronized(lock) {
+    data class SavedFile(val path: String, val uri: String, val sha256: String)
+    fun download(destination: Uri, creator: String, asset: DriverAsset, force:Boolean = false, cancelled: () -> Boolean = { false }, progress: (Long) -> Unit = {}, previousChecksum: String? = null): SavedFile = synchronized(lock) {
         if (cancelled()) throw java.io.InterruptedIOException("Download cancelled")
         val rootDirectory = DocumentFile.fromTreeUri(context, destination)
             ?: error("The selected folder is no longer available")
@@ -38,7 +38,7 @@ class DriverDownloader(private val context: Context, private val client: GitHubC
         fun verified(doc:DocumentFile) = !force && verify(doc,asset,cancelled)
         val existing = directory.findFile(name)
         if (existing != null && verified(existing)) {
-            return SavedFile("$creatorName/$name", existing.uri.toString())
+            return SavedFile("$creatorName/$name", existing.uri.toString(), requireNotNull(asset.sha256))
         }
 
         // Preserve older files when creators reuse the same name for a different asset.
@@ -47,7 +47,7 @@ class DriverDownloader(private val context: Context, private val client: GitHubC
             var suffix = 1
             while (true) {
                 val collision=directory.findFile(name) ?: break
-                if(verified(collision)) return SavedFile("$creatorName/$name",collision.uri.toString())
+                if(verified(collision)) return SavedFile("$creatorName/$name",collision.uri.toString(),requireNotNull(asset.sha256))
                 name = "${asset.id}-${suffix++}-${DriverCatalog.safeFileName(asset.name)}" }
         }
 
@@ -57,7 +57,8 @@ class DriverDownloader(private val context: Context, private val client: GitHubC
 
         var renamed=false
         try {
-            val (connection, input) = client.openDownload(asset.downloadUrl)
+            var checksum: String? = null
+            val (connection, input) = client.openDownload(asset)
             try {
                 input.use { stream ->
                     context.contentResolver.openOutputStream(partial.uri, "w")?.use { output ->
@@ -67,7 +68,8 @@ class DriverDownloader(private val context: Context, private val client: GitHubC
                             asset.sizeBytes,
                             cancelled,
                             progress,
-                            asset.sha256,
+                            asset.sha256 ?: previousChecksum,
+                            onVerified = { checksum = it },
                         )
                     } ?: error("Could not open the selected folder")
                 }
@@ -77,7 +79,7 @@ class DriverDownloader(private val context: Context, private val client: GitHubC
             renamed=true
             val finalized = partial.takeIf { it.isFile && it.name==name } ?: directory.findFile(name)
                 ?: error("Could not locate the completed download")
-            return SavedFile("$creatorName/$name", finalized.uri.toString())
+            return SavedFile("$creatorName/$name", finalized.uri.toString(), requireNotNull(checksum))
         } catch (error: Exception) {
             if (!renamed) partial.delete()
             throw error

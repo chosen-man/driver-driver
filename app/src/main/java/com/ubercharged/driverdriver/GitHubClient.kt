@@ -106,18 +106,24 @@ class GitHubClient(private val accessToken: String? = null, context: android.con
             ?: error("No driver archive in this release")
     }
 
-    fun resolve(asset:DriverAsset):DriverAsset {
+    private fun assetApi(asset: DriverAsset): String {
         val path=java.net.URI(asset.downloadUrl).path.split('/')
         val repo=path[1]+"/"+path[2]
         require(DriverCatalog.isValidRepo(repo))
-        val result=parseAssets(JSONArray().put(JSONObject(get("https://api.github.com/repos/$repo/releases/assets/${asset.id}").body))).single()
-        check(result.downloadUrl==asset.downloadUrl && result.name==asset.name && (asset.sha256==null || result.sha256==asset.sha256)) {
+        return "https://api.github.com/repos/$repo/releases/assets/${asset.id}"
+    }
+
+    fun resolve(asset: DriverAsset): DriverAsset {
+        val result = parseAssets(JSONArray().put(JSONObject(get(assetApi(asset)).body))).singleOrNull()
+        check(result != null && result.archiveKey == asset.archiveKey && result.name == asset.name) {
             "Archive changed. Refresh and review this release."
         }
         return result
     }
 
-    fun openDownload(url: String): Pair<HttpURLConnection, BufferedInputStream> {
+    fun openDownload(asset: DriverAsset): Pair<HttpURLConnection, BufferedInputStream> {
+        // Without a published checksum, request the immutable asset ID, never a reused tag URL.
+        val url = if (asset.sha256 == null) assetApi(asset) else asset.downloadUrl
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             instanceFollowRedirects = true
@@ -128,6 +134,7 @@ class GitHubClient(private val accessToken: String? = null, context: android.con
         }
         try {
             val code = connection.responseCode
+            check(code != 404) { "Original file unavailable. Refresh Drivers to review the latest release." }
             check(code == 200) { "Download failed with HTTP $code" }
             return connection to BufferedInputStream(connection.inputStream)
         } catch (failure: Exception) {
@@ -206,7 +213,8 @@ class GitHubClient(private val accessToken: String? = null, context: android.con
                     (connection.getHeaderField("X-RateLimit-Reset")?.toLongOrNull()?.let {
                         " Quota resets at " + java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(it*1000))
                     } ?: "")
-                404 -> "Repository or release not found. Check the source address."
+                404 -> if ("/releases/assets/" in url) "Original file unavailable. Refresh Drivers to review the latest release."
+                    else "Repository or release not found. Check the source address."
                 else -> "GitHub returned HTTP $code"
             })
             // Keep the normal six-release feed for offline launches. History pages

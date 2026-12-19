@@ -33,65 +33,109 @@ object DeviceAdvisor {
         return release.assets.any { isAssetRecommended(release, it, profile) }
     }
 
-    private val family = Regex("""(?i)(?:adreno[ _-]?|a)([678])(?:xx|\d{2})|\bgen[ _-]?([678])\b|_gen([678])""")
+    private val model = Regex("""(?i)(?<![a-z0-9])(?:adreno[ _-]*|a)([678]\d{2})(?!\d)""")
+    private val family = Regex("""(?i)(?<![a-z0-9])(?:(?:adreno[ _-]*|a)?([678])xx|gen[ _-]?([678])(?!\d))""")
+    private val unified = Regex("""(?i)(?<![a-z])(?:unified|axxx)(?![a-z])""")
+    private val experiment = Regex("""(?i)(?<![a-z])(?:exp|experimental|test|testing|alpha|beta|nightly|oneui)(?![a-z])""")
     private val otherPlatform = Regex("""(?i)(?:^|[^a-z])(linux|wayland|glibc|windows|win32|macos|x86_64)(?:[^a-z]|$)""")
 
-    enum class Match(val label:String) {
-        EXACT("GPU model match"), EXPERIMENTAL("Experimental • check notes"), FAMILY("GPU family match"), UNIVERSAL("Creator labels this unified"),
-        UNKNOWN("GPU support unclear • check notes"), MISMATCH("Different GPU family"), OTHER("Other platform")
+    enum class Match(val label: String, val filter: String) {
+        EXACT("Exact GPU model", "Exact GPU"),
+        FAMILY("GPU family", "Family"),
+        UNIVERSAL("Unified build", "Unified"),
+        EXPERIMENTAL("Experimental • manual review", "Experimental"),
+        UNKNOWN("GPU support unclear", "Unclear"),
+        MISMATCH("Different GPU", "Different GPU"),
+        OTHER("Other platform", "Other platform")
     }
 
-    fun match(release: DriverRelease, asset: DriverAsset, profile: DeviceProfile): Match {
-        val text = "${release.title} ${release.tag} ${asset.name}"
-        if (otherPlatform.containsMatchIn(text)) return Match.OTHER
-        val generation = profile.adrenoGeneration ?: return Match.UNKNOWN
+    data class Advice(val match: Match, val reason: String)
+
+    fun advice(release: DriverRelease, asset: DriverAsset, profile: DeviceProfile): Advice {
+        val name = asset.name
+        val title = "${release.title} ${release.tag}"
+        if (otherPlatform.containsMatchIn(name) || (otherPlatform.containsMatchIn(title) &&
+                !name.contains("android", true) && !title.contains("android", true))) {
+            return Advice(Match.OTHER, "This package targets another platform.")
+        }
+        val generation = profile.adrenoGeneration
+            ?: return Advice(Match.UNKNOWN, "An Adreno GPU wasn’t detected. Check your hardware before using Turnip.")
         val gpu = profile.label.removePrefix("Adreno ").toIntOrNull()
-        val name = asset.name.lowercase()
+        fun repo(value: String) = release.sourceRepo.equals(value, true)
+        val mismatch = Advice(Match.MISMATCH, "The stated target differs from ${profile.label}.")
+        val manual = Advice(Match.UNKNOWN, "This file names a specific model. A family setting can’t confirm an exact match.")
+        val mixed = release.originalAssetCount > 1 || release.assets.size > 1
+        val isTest = experiment.containsMatchIn(name) || experiment.containsMatchIn(title) ||
+            repo("whitebelyash/AdrenoToolsDrivers")
+        fun supported(match: Match, explanation: String): Advice =
+            if (isTest) Advice(Match.EXPERIMENTAL, "$explanation This is a test or device-specific variant. Check the release notes.")
+            else Advice(match, explanation)
         when {
-            release.sourceRepo.equals(DriverCatalog.ARMS,true) -> return Match.UNKNOWN
-            release.sourceRepo.equals(DriverCatalog.DUO,true) -> return when(gpu) {
-                722 -> if ("exp" in name) Match.EXPERIMENTAL else Match.EXACT
-                null -> Match.UNKNOWN
-                else -> Match.MISMATCH
+            repo(DriverCatalog.ARMS) -> return Advice(Match.UNKNOWN, "This package targets ARMSX2. Check emulator and GPU support.")
+            repo(DriverCatalog.DUO) -> return when (gpu) {
+                722 -> supported(Match.EXACT, "Turnip Duo targets the Retroid Pocket Duo’s Adreno 722.")
+                null -> if (generation == 7) manual else mismatch
+                else -> mismatch
             }
-            release.sourceRepo.equals(DriverCatalog.VAUZI,true) -> return when(gpu) {
-                710,720,722 -> Match.EXPERIMENTAL
-                else -> Match.UNKNOWN
+            repo(DriverCatalog.VAUZI) -> return when (gpu) {
+                710, 720, 722 -> Advice(Match.EXPERIMENTAL, "Vauzi targets Adreno 710, 720 and 722. Check the emulator variant.")
+                null -> if (generation == 7) manual else mismatch
+                else -> mismatch
             }
-            release.sourceRepo.equals(DriverCatalog.FAUX,true) && generation in 6..8 -> return Match.FAMILY
-            release.sourceRepo.equals(DriverCatalog.BANNER,true) -> return when {
-                "710-720-test" in name -> if(gpu==null || gpu in setOf(710,720,722)) Match.EXPERIMENTAL else Match.MISMATCH
-                "8g2-oneui" in name -> if(gpu==740) Match.EXACT else Match.MISMATCH
-                "a8xx" in name -> if(generation==8) Match.FAMILY else Match.MISMATCH
-                "banners-aio" in name -> Match.UNIVERSAL
-                else -> Match.UNKNOWN
+            repo(DriverCatalog.BANNER) -> return when {
+                name.contains("710-720-test", true) -> when {
+                    gpu == null && generation == 7 -> manual
+                    gpu == 710 || gpu == 720 || gpu == 722 -> Advice(Match.EXPERIMENTAL, "Banner labels this 710/720/722 variant as a test.")
+                    else -> mismatch
+                }
+                name.contains("8g2-oneui", true) -> when {
+                    gpu == null && generation == 7 -> manual
+                    gpu == 740 -> Advice(Match.EXPERIMENTAL, "This Adreno 740 variant is specific to One UI. Check the firmware too.")
+                    else -> mismatch
+                }
+                name.contains("a8xx", true) -> if (generation == 8) supported(Match.FAMILY, "Banner specifies Adreno 8xx.") else mismatch
+                name.contains("banners-aio", true) -> supported(Match.UNIVERSAL, "Banner labels this an all-in-one build. Review the release notes.")
+                else -> Advice(Match.UNKNOWN, "Check Banner’s notes for the intended variant.")
             }
         }
-        val fileSpecific = family.containsMatchIn(asset.name)
-        val hints = if (fileSpecific) asset.name else text
-        val families = family.findAll(hints).flatMap { it.groupValues.drop(1) }.mapNotNull { it.toIntOrNull() }.toSet()
+        // A release may bundle multiple platforms and models. A sibling’s hints never apply to this file.
+        val fileSpecific = model.containsMatchIn(name) || family.containsMatchIn(name) || unified.containsMatchIn(name)
+        val hints = if (fileSpecific) name else if (!mixed) title else ""
+        val source = if (fileSpecific) "filename" else "release"
+        val models = model.findAll(hints).map { it.groupValues[1].toInt() }.toSet()
+        val families = family.findAll(hints).map { (it.groupValues[1] + it.groupValues[2]).toInt() }.toSet()
         return when {
-            generation in families -> Match.FAMILY
-            families.isNotEmpty() -> Match.MISMATCH
-            hints.contains("unified", true) || hints.contains("Axxx", true) -> Match.UNIVERSAL
-            else -> Match.UNKNOWN
+            gpu != null && gpu in models -> supported(Match.EXACT, "The $source names Adreno $gpu.")
+            models.any { it / 100 == generation } -> if (gpu == null) manual else mismatch
+            generation in families -> supported(Match.FAMILY, "The $source includes Adreno ${generation}xx. Individual models may vary.")
+            models.isNotEmpty() || families.isNotEmpty() -> mismatch
+            unified.containsMatchIn(hints) && generation in 6..8 ->
+                supported(Match.UNIVERSAL, "The $source says unified or Axxx. Check the creator’s supported GPU list.")
+            repo(DriverCatalog.FAUX) && generation in 6..8 ->
+                supported(Match.FAMILY, "faux123 lists Adreno 6xx, 7xx and 8xx. Check your emulator version.")
+            isTest -> Advice(Match.EXPERIMENTAL, "This variant needs manual review. GPU support is unclear.")
+            mixed -> Advice(Match.UNKNOWN, "This release has several files. This filename doesn’t specify a GPU.")
+            else -> Advice(Match.UNKNOWN, "No matching Adreno model or family is listed. Read the creator’s notes.")
         }
     }
+
+    fun match(release: DriverRelease, asset: DriverAsset, profile: DeviceProfile) = advice(release, asset, profile).match
 
     fun isAssetRecommended(release: DriverRelease, asset: DriverAsset, profile: DeviceProfile) =
         match(release, asset, profile) !in setOf(Match.OTHER, Match.MISMATCH)
 
     fun eligible(releases:List<DriverRelease>, profile:DeviceProfile, stable:Boolean, recommended:Boolean,
-                 latest:Boolean, query:String = "", unattended:Boolean = false):List<DriverRelease> {
+                 latest:Boolean, query:String = "", unattended:Boolean = false, filter: Match? = null):List<DriverRelease> {
         val result = releases.filter { !stable || !it.prerelease }.mapNotNull { release ->
             val all = listOf(release.title, release.sourceName, release.tag, release.sourceRepo).any { it.contains(query,true) }
-            val files = release.assets.filter {
-                val m = match(release,it,profile)
-                (all || it.name.contains(query,true)) && m != Match.OTHER &&
-                    (!recommended || m != Match.MISMATCH) &&
-                    (!unattended || (!release.sourceRepo.equals(DriverCatalog.BANNER,true) && m in setOf(Match.EXACT, Match.FAMILY, Match.UNIVERSAL)))
+            val files = release.assets.filter { asset ->
+                val m = match(release, asset, profile)
+                (all || asset.name.contains(query,true)) && m != Match.OTHER &&
+                    (filter == null || filter == m) && (!recommended || m != Match.MISMATCH) &&
+                    (!unattended || (!release.sourceRepo.equals(DriverCatalog.BANNER,true) &&
+                        (m == Match.EXACT || m == Match.FAMILY || m == Match.UNIVERSAL)))
             }
-            if (files.isEmpty()) null else release.copy(assets = files)
+            if (files.isEmpty()) null else release.copy(assets = files, originalAssetCount = maxOf(release.assets.size, release.originalAssetCount))
         }
         return if (latest) result.distinctBy { it.sourceRepo } else result
     }

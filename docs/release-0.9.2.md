@@ -9,6 +9,19 @@ Download **Driver-Driver-v0.9.2.apk** and choose **Update** over your existing G
 - Tap **Enable Android alerts** for a notification when the app is closed. Android schedules background checks roughly twice a day.
 - No sign-in, folder or automatic driver downloads required. Dismissing a version leaves it accessible in Settings.
 
+## Recover a driver
+
+- **My drivers** flags missing files, size changes and replaced GitHub uploads. Use **Show problems only** to find them.
+- **Relink** verifies a moved or renamed file and opens it read-only. **Download a new copy** keeps any existing file in place.
+- When a creator reuses a link, **Download as separate driver** gives the replacement a fresh test history. Your original notes and pin stay with the driver you tested.
+- New downloads save a local checksum when GitHub doesn't provide one. Older files without a checksum can still be checked by size.
+- Backups omit local paths and check the import limits before writing. Android 8 can select JSON backups even when the file picker gives them a generic type.
+
+## Understand GPU matches
+
+- Filter **Drivers** by exact GPU, family, unified, experimental or unclear support. Tap **Why?** for the reason behind a match.
+- A file for the Adreno 722 no longer qualifies for the 740 just because both are 7xx. The app keeps experimental and uncertain matches out of automatic downloads.
+
 ## Driver and library fixes
 
 - **Retry failed** refreshes only the creators that had trouble. Previous results stay visible when a request fails.

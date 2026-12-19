@@ -38,7 +38,7 @@ class AppPreferences(context: Context) {
         get() = prefs.getStringSet(KEY_CUSTOM_REPOS, emptySet())?.toSet().orEmpty()
         set(value) { prefs.edit { putStringSet(KEY_CUSTOM_REPOS, value) } }
 
-    var downloadedUrls: Set<String>
+    var downloadMarkers: Set<String>
         get() = prefs.getStringSet(KEY_DOWNLOADED_URLS, emptySet())?.toSet().orEmpty()
         private set(value) { prefs.edit { putStringSet(KEY_DOWNLOADED_URLS, value) } }
 
@@ -90,13 +90,13 @@ class AppPreferences(context: Context) {
         get() = prefs.getString("last_catalog_check", null)
         set(value) { prefs.edit { putString("last_catalog_check", value) } }
 
-    fun markDownloaded(url: String, folder:Uri) = synchronized(downloadLock) {
+    fun markDownloaded(key: String, folder:Uri) = synchronized(downloadLock) {
         if(destinationUri!=folder) return@synchronized
-        downloadedUrls = downloadedUrls + url
+        downloadMarkers = downloadMarkers + key
     }
 
-    fun unmarkDownloaded(url: String, folder: Uri) = synchronized(downloadLock) {
-        if (destinationUri == folder) downloadedUrls = downloadedUrls - url
+    fun unmarkDownloaded(asset: DriverAsset, folder: Uri) = synchronized(downloadLock) {
+        if (destinationUri == folder) downloadMarkers = downloadMarkers - asset.archiveKey - asset.downloadUrl
     }
 
     fun rule(repo:String) = prefs.getString("rule:$repo",if(DriverCatalog.extra.any { it.repo==repo }) "Notify" else "Download") ?: "Download"

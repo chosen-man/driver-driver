@@ -16,7 +16,10 @@ data class DriverAsset(
     val sizeBytes: Long,
     val downloadCount: Int,
     val sha256: String? = null,
-)
+) {
+    // A release link can be reused after an asset is deleted and uploaded again.
+    val archiveKey = "$id:$sizeBytes:${sha256.orEmpty().lowercase()}:$downloadUrl"
+}
 
 data class DriverRelease(
     val sourceRepo: String,
@@ -28,6 +31,7 @@ data class DriverRelease(
     val prerelease: Boolean,
     val assets: List<DriverAsset>,
     val notes: String = "",
+    val originalAssetCount: Int = assets.size,
 )
 
 data class CatalogSnapshot(
@@ -47,7 +51,6 @@ data class DriverUiState(
     val autoUpdate: Boolean = false,
     val message: String? = null,
     val downloadingUrls: Set<String> = emptySet(),
-    val downloadedUrls: Set<String> = emptySet(),
     val searchQuery: String = "",
     val rateLimitRemaining: Int? = null,
     val recommendedOnly: Boolean = true,
@@ -80,7 +83,11 @@ data class SavedDriver(
     val verdict: DriverVerdict = DriverVerdict.UNTESTED,
     val pinned: Boolean = false,
     val results: List<GameResult> = emptyList(),
-)
+    val localSha256: String? = null,
+    val relinked: Boolean = false,
+) {
+    val checksum: String? get() = asset.sha256 ?: localSha256
+}
 
 data class GameResult(val game:String, val emulator:String, val gpu:String, val verdict:DriverVerdict, val notes:String, val date:String)
 

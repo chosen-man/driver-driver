@@ -1,0 +1,66 @@
+package com.ubercharged.driverdriver
+
+import com.ubercharged.driverdriver.DeviceAdvisor.Match
+import org.junit.Assert.*
+import org.junit.Test
+
+class DeviceAdviceTest {
+    private val rp6 = DeviceProfile("Adreno 740", 7)
+    private val duo = DeviceProfile("Adreno 722", 7)
+    private val gen8 = DeviceProfile("Adreno 830", 8)
+    private fun file(name: String) = DriverAsset(1L, name, "https://github.com/one/r/releases/download/v1/$name", 2, 0)
+    private fun release(vararg names: String) =
+        DriverRelease("one/r", "One", "v1", "Turnip", "", "", false, names.map(::file))
+    private fun match(name: String, profile: DeviceProfile = rp6) =
+        DeviceAdvisor.match(release(name), file(name), profile)
+
+    @Test fun exactIsStricterThanFamily() {
+        assertEquals(Match.EXACT, match("turnip_A740.zip"))
+        assertEquals(Match.EXACT, match("Turnip-Adreno-722.zip", duo))
+        assertEquals(Match.MISMATCH, match("turnip_A722.zip"))
+        assertEquals(Match.MISMATCH, match("turnip_A740.zip", duo))
+        assertEquals(Match.FAMILY, match("turnip-7xx.zip"))
+        assertEquals(Match.FAMILY, match("Turnip_Gen8_V41.zip", gen8))
+        assertEquals(Match.MISMATCH, match("Turnip_Gen8_V41.zip"))
+        assertEquals(Match.UNKNOWN, match("turnip_v740.zip"))
+        assertEquals(Match.UNKNOWN, match("mesa740.zip"))
+        assertEquals(Match.UNKNOWN, match("A7400.zip"))
+        assertEquals(Match.MISMATCH, match("A7xx_A722.zip"))
+    }
+
+    @Test fun mixedReleaseTakesEvidenceFromFileAndPreservesItAfterFiltering() {
+        val mixed = release("Turnip_Gen8_V41.zip", "Turnip_v27.0.0-R4-Unified.zip", "base.zip", "OneUI.zip")
+            .copy(title = "Turnip Gen8 V41 / Turnip v27.0.0-R4")
+        assertEquals(listOf(Match.MISMATCH, Match.UNIVERSAL, Match.UNKNOWN, Match.EXPERIMENTAL),
+            mixed.assets.map { DeviceAdvisor.match(mixed, it, rp6) })
+        val onlyBase = DeviceAdvisor.eligible(listOf(mixed), rp6, true, true, true, filter = Match.UNKNOWN).single()
+        val advice = DeviceAdvisor.advice(onlyBase, onlyBase.assets.single(), rp6)
+        assertEquals(Match.UNKNOWN, advice.match)
+        assertTrue(advice.reason.contains("several files"))
+        assertTrue(DeviceAdvisor.eligible(listOf(onlyBase), gen8, true, true, true, unattended = true).isEmpty())
+    }
+
+    @Test fun exactFilterRunsBeforeMostRecentAndNeverEnablesUnsafeAutomaticDownloads() {
+        val newest = release("android_A7xx.zip")
+        val older = release("android_A740.zip").copy(tag = "v0")
+        assertEquals(listOf(older), DeviceAdvisor.eligible(listOf(newest, older), rp6, true, true, true, filter = Match.EXACT))
+        val candidates = release("A740-test.zip", "A740-beta.zip", "A740-Linux.zip", "A722.zip", "Turnip.zip")
+        assertTrue(DeviceAdvisor.eligible(listOf(candidates), rp6, false, false, false, unattended = true).isEmpty())
+        assertEquals(Match.UNKNOWN, match("A740.zip", DeviceAdvisor.withOverride(rp6, 7)))
+        assertEquals(Match.UNKNOWN, match("Axxx.zip", DeviceProfile("Unknown", null)))
+    }
+
+    @Test fun creatorRulesRemainConservative() {
+        val experimental = release("A7xx.zip").copy(sourceRepo = "whitebelyash/AdrenoToolsDrivers")
+        assertTrue(DeviceAdvisor.eligible(listOf(experimental), rp6, true, true, true, unattended = true).isEmpty())
+        val oneUi = release("8g2-OneUI.zip").copy(sourceRepo = DriverCatalog.BANNER)
+        assertEquals(Match.EXPERIMENTAL, DeviceAdvisor.match(oneUi, oneUi.assets.single(), rp6))
+        val duoOnly = release("Turnip-Duo.zip").copy(sourceRepo = DriverCatalog.DUO)
+        assertEquals(Match.EXACT, DeviceAdvisor.match(duoOnly, duoOnly.assets.single(), duo))
+        assertEquals(Match.MISMATCH, DeviceAdvisor.match(duoOnly, duoOnly.assets.single(), rp6))
+        assertTrue(DeviceAdvisor.eligible(listOf(duoOnly), gen8, true, true, false).isEmpty())
+        assertEquals(Match.EXPERIMENTAL, DeviceAdvisor.match(duoOnly, file("Turnip-Duo-exp.zip"), duo))
+        val faux = release("A8xx.zip").copy(sourceRepo = DriverCatalog.FAUX)
+        assertEquals(Match.MISMATCH, DeviceAdvisor.match(faux, faux.assets.single(), rp6))
+    }
+}

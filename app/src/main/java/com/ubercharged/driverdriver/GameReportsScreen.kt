@@ -28,6 +28,7 @@ class GameSession : androidx.lifecycle.ViewModel() {
     val more = mutableStateOf(false)
     val searched = mutableStateOf(false)
     val sameGpu = mutableStateOf(false)
+    var backup: String? = null
     val draft = mutableStateOf<SavedDriver?>(null)
     val list = androidx.compose.foundation.lazy.LazyListState()
 }
@@ -112,7 +113,7 @@ fun GameReportsScreen(session: GameSession, library: List<SavedDriver>, onRestor
                 }
                 Text("${reports.size} of $total loaded • ${matchingReports.size} shown. Same-GPU results appear first; device, Android version and emulator settings can still differ.", fontSize = 12.sp)
             }
-            items(setups, key={ "local:"+it.entry.asset.downloadUrl+":"+it.result.emulator }) { setup ->
+            items(setups, key={ "local:"+it.entry.asset.archiveKey+":"+it.result.emulator }) { setup ->
                 OutlinedCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
                         Text("Your last working driver • "+setup.result.emulator, fontWeight=FontWeight.Bold)

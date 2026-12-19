@@ -38,13 +38,17 @@ fun workingSetups(entries: List<SavedDriver>, title: String, gpu: String): List<
         .distinctBy { it.result.emulator.trim().lowercase() }
 }
 
-enum class FileCheck(val label: String) {
-    VERIFIED("Checksum matches"), NO_HASH("Size matches • no published checksum"),
-    MISSING("File unavailable • check folder access"), CHANGED("File differs from saved archive"),
-    UNREADABLE("Could not read file")
+enum class FileCheck(val label: String, val problem: Boolean = false) {
+    PRESENT("File found"),
+    VERIFIED("Matches GitHub’s checksum"),
+    LOCAL_MATCH("Matches your original download"),
+    NO_HASH("Size matches • no saved checksum"),
+    MISSING("File missing or folder access lost", true),
+    CHANGED("File differs from the saved archive", true),
+    UNREADABLE("Couldn’t read this file", true)
 }
 
-fun checkArchive(context: Context, entry: SavedDriver, cancelled: () -> Boolean): FileCheck {
+fun checkArchive(context: Context, entry: SavedDriver, deep: Boolean = true, cancelled: () -> Boolean = { false }): FileCheck {
     val uri = entry.documentUri ?: return FileCheck.MISSING
     return try {
         val doc = DocumentFile.fromSingleUri(context, uri.toUri())
@@ -52,13 +56,32 @@ fun checkArchive(context: Context, entry: SavedDriver, cancelled: () -> Boolean)
             doc == null || !doc.exists() -> FileCheck.MISSING
             !doc.isFile || !doc.canRead() -> FileCheck.UNREADABLE
             doc.length() != entry.asset.sizeBytes -> FileCheck.CHANGED
-            entry.asset.sha256 == null -> FileCheck.NO_HASH
-            DriverDownloader(context).verify(doc, entry.asset, cancelled) -> FileCheck.VERIFIED
-            else -> FileCheck.CHANGED
+            !deep -> FileCheck.PRESENT
+            entry.checksum == null -> FileCheck.NO_HASH
+            !DriverDownloader(context).verify(doc, entry.asset.copy(sha256 = entry.checksum), cancelled) -> FileCheck.CHANGED
+            entry.asset.sha256 == null -> FileCheck.LOCAL_MATCH
+            else -> FileCheck.VERIFIED
         }
     } catch (_: Exception) {
         FileCheck.UNREADABLE
     }
+}
+
+internal fun FileCheck.verified() = this == FileCheck.VERIFIED || this == FileCheck.LOCAL_MATCH
+
+/** A missing release on a short or offline page is not evidence that GitHub replaced it. */
+internal fun replacements(entries: List<SavedDriver>, releases: List<DriverRelease>): Map<String, Pair<DriverRelease, DriverAsset>> {
+    val byUrl = releases.flatMap { release -> release.assets.map { it.downloadUrl to (release to it) } }.toMap()
+    return entries.mapNotNull { entry ->
+        val current = byUrl[entry.asset.downloadUrl] ?: return@mapNotNull null
+        if (current.second.archiveKey == entry.asset.archiveKey) null else entry.asset.archiveKey to current
+    }.toMap()
+}
+
+internal fun requiresReview(asset: DriverAsset, entries: List<SavedDriver>, check: FileCheck?): Boolean {
+    if (check?.problem == true) return true
+    return entries.any { it.asset.downloadUrl == asset.downloadUrl && it.asset.archiveKey != asset.archiveKey } &&
+        entries.none { it.asset.archiveKey == asset.archiveKey && it.documentUri != null }
 }
 
 fun validArchiveName(name:String, asset:DriverAsset):Boolean {

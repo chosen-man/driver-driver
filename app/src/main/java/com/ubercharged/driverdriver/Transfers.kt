@@ -18,13 +18,30 @@ class ArchiveWorker(context:Context, params:WorkerParameters):CoroutineWorker(co
             check(destination!=null && destination.toString()==inputData.getString("folder")) { "Choose a download folder again" }
             val entry=DriverLibrary.decode(org.json.JSONObject(inputData.getString("entry")!!))
             val client=GitHubClient(GitHubAuthStore(applicationContext).token())
-            val asset=if(entry.releaseUrl.isBlank()) client.resolve(entry.asset) else entry.asset
-            val file=DriverDownloader(applicationContext,client).download(destination,entry.creator,asset,inputData.getBoolean("force",false),
-                { isStopped || destination!=prefs.destinationUri }, { setProgressAsync(workDataOf("bytes" to it)) })
-            try { (applicationContext as DriverDriverApp).library.save(entry.copy(asset=asset,documentUri=file.uri,savedAt=java.time.Instant.now().toString()),true) } catch(e:Exception) {
+            val library = (applicationContext as DriverDriverApp).library
+            val rows = library.all()
+            check(library.error() == null) { "Restore your library before downloading." }
+            val previous = rows.firstOrNull { it.asset.archiveKey == entry.asset.archiveKey }
+            val force = inputData.getBoolean("force", false) || previous?.documentUri != null ||
+                requiresReview(entry.asset, rows, null)
+            val asset = if (force || entry.releaseUrl.isBlank()) client.resolve(entry.asset) else entry.asset
+            val file = DriverDownloader(applicationContext, client).download(
+                destination, entry.creator, asset, force, { isStopped || destination != prefs.destinationUri },
+                { setProgressAsync(workDataOf("bytes" to it)) }, previous?.checksum,
+            )
+            try {
+                library.save(entry.copy(asset = asset, documentUri = file.uri, savedAt = java.time.Instant.now().toString(),
+                    localSha256 = file.sha256.takeIf { asset.sha256 == null }), keepNotes = true)
+            } catch(e:Exception) {
                 error("File saved to ${file.path}, but the library could not be updated. Restore a backup in My drivers.")
             }
-            prefs.markDownloaded(asset.downloadUrl,destination)
+            if (previous?.relinked == true) previous.documentUri?.let { link ->
+                runCatching {
+                    applicationContext.contentResolver.releasePersistableUriPermission(
+                        android.net.Uri.parse(link), android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+            }
+            prefs.markDownloaded(asset.archiveKey, destination)
             Result.success(workDataOf("message" to "Saved ${file.path}"))
         } catch (cancelled: CancellationException) {
             throw cancelled
