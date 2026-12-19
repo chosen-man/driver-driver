@@ -130,7 +130,7 @@ class MainActivity : ComponentActivity() {
     private var pendingDuplicates by mutableStateOf(0)
     private var savedByUrl by mutableStateOf<Map<String, SavedDriver>>(emptyMap())
 
-    private fun <T> runTask(action: () -> T, success: (T) -> Unit) {
+    private fun <T> runTask(action: () -> T, success: (T) -> Unit): Job =
         activityScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) { action() }
@@ -138,10 +138,9 @@ class MainActivity : ComponentActivity() {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                uiState = uiState.copy(message = failure.message ?: "Operation failed")
+                uiState = uiState.copy(message = failure.message ?: "Operation failed", downloadedUrls = preferences.downloadedUrls)
             }
         }
-    }
 
     private fun io(action: () -> String) = runTask(action) { message ->
         uiState = uiState.copy(message = message, downloadedUrls = preferences.downloadedUrls)
@@ -487,12 +486,11 @@ class MainActivity : ComponentActivity() {
         openWebLink("https://chosenman.studio")
     }
 
-    private fun saveLibraryEntry(entry: SavedDriver, keepNotes: Boolean = false, onSaved: () -> Unit = {}) {
+    private fun saveLibraryEntry(entry: SavedDriver, keepNotes: Boolean = false, onSaved: () -> Unit = {}): Job =
         runTask({ library.save(entry, keepNotes) }) {
             onSaved()
             uiState = uiState.copy(message = "Saved to My drivers")
         }
-    }
 
     @Composable
     private fun DriverDriverScreen() {
@@ -694,7 +692,7 @@ class MainActivity : ComponentActivity() {
         }
         editingDriver?.let { entry ->
             DriverNotesDialog(entry, onDismiss = { editingDriver = null }, onSave = {
-                saveLibraryEntry(it) { editingDriver = null }
+                saveLibraryEntry(it) { if (editingDriver === entry) editingDriver = null }
             })
         }
         releaseDetails?.let { release ->
@@ -1612,8 +1610,11 @@ class MainActivity : ComponentActivity() {
                         check(doc!=null && doc.isFile && validArchiveName(doc.name.orEmpty(),entry.asset) &&
                             entry.asset.sizeBytes>0 && doc.length()==entry.asset.sizeBytes) { "Archive missing or changed. No file deleted." }
                         check(entry.asset.sha256==null || DriverDownloader(this@MainActivity).verify(doc,entry.asset)) { "Checksum changed. No file deleted." }
-                        library.deleteArchive(entry) { doc.delete() }
-                        preferences.unmarkDownloaded(entry.asset.downloadUrl, folder)
+                        library.deleteArchive(entry) {
+                            if (!doc.delete()) return@deleteArchive false
+                            preferences.unmarkDownloaded(entry.asset.downloadUrl, folder)
+                            true
+                        }
                         "Archive removed"
                     }
                 }) { Text("Delete file") } }, dismissButton={TextButton(onClick={remove=null}) { Text("Cancel") }})
@@ -1642,8 +1643,7 @@ class MainActivity : ComponentActivity() {
             sorted.filter { entry ->
                 (!problemsOnly || issues.isEmpty() || entry.asset.downloadUrl in issues) &&
                     (!pinnedOnly || entry.pinned) && (!storage || entry.documentUri != null) &&
-                    (!knownGoodOnly || !successes[entry.asset.downloadUrl].isNullOrEmpty()) &&
-                    entry.matchesSearch(query)
+                    entry.matchesSearch(query, if (knownGoodOnly) successes[entry.asset.downloadUrl].orEmpty() else null)
             }
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -1762,7 +1762,8 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun DriverNotesDialog(entry: SavedDriver, onDismiss: () -> Unit, onSave: (SavedDriver) -> Unit) {
+    private fun DriverNotesDialog(entry: SavedDriver, onDismiss: () -> Unit, onSave: (SavedDriver) -> Job) {
+        var saving by remember(entry) { mutableStateOf(false) }
         var game by rememberSaveable(entry.asset.downloadUrl) { mutableStateOf(entry.game) }
         var emulator by rememberSaveable(entry.asset.downloadUrl) { mutableStateOf(entry.emulator) }
         var notes by rememberSaveable(entry.asset.downloadUrl) { mutableStateOf(entry.notes) }
@@ -1779,8 +1780,14 @@ class MainActivity : ComponentActivity() {
                 }
                 OutlinedTextField(notes, { notes = it.take(4000) }, label = { Text("Settings, results or problems") }, minLines = 3)
             }
-        }, confirmButton = { TextButton(onClick = { onSave(entry.copy(game=game,emulator=emulator,notes=notes,verdict=verdict,
-            results=entry.results+GameResult(game,emulator,detectedDeviceProfile.label,verdict,notes,Instant.now().toString()))) }) { Text("Save") } },
+        }, confirmButton = {
+            TextButton(enabled = !saving, onClick = {
+                saving = true
+                val result = GameResult(game, emulator, detectedDeviceProfile.label, verdict, notes, Instant.now().toString())
+                onSave(entry.copy(game = game, emulator = emulator, notes = notes, verdict = verdict,
+                    results = entry.results + result)).invokeOnCompletion { saving = false }
+            }) { Text(if (saving) "Saving…" else "Save") }
+        },
             dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
     }
 

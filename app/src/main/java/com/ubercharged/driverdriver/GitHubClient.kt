@@ -29,6 +29,14 @@ class GitHubClient(private val accessToken: String? = null, context: android.con
     }
 
     fun loadCatalog(sources: List<DriverSource>): CatalogSnapshot {
+        // Old versions saved a new copy of the feed for every page size.
+        if (cache != null && !cache.getBoolean("trimmed_history", false)) {
+            val obsolete = cache.all.keys.filter(::obsoleteHistoryKey)
+            cache.edit {
+                obsolete.forEach { remove(it) }
+                putBoolean("trimmed_history", true)
+            }
+        }
         if (sources.isEmpty()) return CatalogSnapshot()
         val executor = Executors.newFixedThreadPool(minOf(MAX_PARALLEL_SOURCES, sources.size).coerceAtLeast(1))
         val results = try {
@@ -171,7 +179,8 @@ class GitHubClient(private val accessToken: String? = null, context: android.con
     }
 
     private fun get(url: String, staleResponses: MutableList<String> = mutableListOf()): Response {
-        if (cachedOnly) return Response(cache?.getString("body:$url", null) ?: error("Not cached"), null)
+        val store = cache?.takeIf { cacheable(url) }
+        if (cachedOnly) return Response(store?.getString("body:$url", null) ?: error("Not cached"), null)
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 15_000
@@ -179,14 +188,14 @@ class GitHubClient(private val accessToken: String? = null, context: android.con
             setRequestProperty("Accept", "application/vnd.github+json")
             setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
             setRequestProperty("User-Agent", USER_AGENT)
-            cache?.getString("etag:$url", null)?.let { setRequestProperty("If-None-Match", it) }
+            store?.getString("etag:$url", null)?.let { setRequestProperty("If-None-Match", it) }
             accessToken?.takeIf { it.isNotBlank() }?.let { setRequestProperty("Authorization", "Bearer $it") }
         }
         return try {
             val code = connection.responseCode
             if (code == 304) {
-                val saved = cache?.getString("body:$url", null) ?: error("Saved response missing; refresh again")
-                cache.edit { putLong("time:$url", System.currentTimeMillis()) }
+                val saved = store?.getString("body:$url", null) ?: error("Saved response missing; refresh again")
+                store.edit { putLong("time:$url", System.currentTimeMillis()) }
                 return Response(saved, connection.getHeaderField("X-RateLimit-Remaining")?.toIntOrNull())
             }
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
@@ -202,8 +211,8 @@ class GitHubClient(private val accessToken: String? = null, context: android.con
             })
             // Keep the normal six-release feed for offline launches. History pages
             // overlap one another and can be many megabytes in a preferences file.
-            if (cache != null && cacheable(url)) {
-                cache.edit {
+            if (store != null) {
+                store.edit {
                     putString("body:$url", body)
                     putLong("time:$url", System.currentTimeMillis())
                     putString("etag:$url", connection.getHeaderField("ETag"))
@@ -212,7 +221,7 @@ class GitHubClient(private val accessToken: String? = null, context: android.con
             Response(body, connection.getHeaderField("X-RateLimit-Remaining")?.toIntOrNull())
         } catch (error: Exception) {
             if (!allowStale) throw error
-            val saved = cache?.getString("body:$url", null) ?: throw error
+            val saved = store?.getString("body:$url", null) ?: throw error
             staleResponses += error.message ?: "Network unavailable"
             Response(saved, null)
         } finally {
@@ -221,6 +230,11 @@ class GitHubClient(private val accessToken: String? = null, context: android.con
     }
 
     companion object {
+        internal fun obsoleteHistoryKey(key: String) =
+            key.substringBefore(':') in setOf("time", "etag", "body") &&
+                key.substringAfter(':').startsWith("https://api.github.com/repos/") &&
+                key.substringAfterLast("/releases?per_page=", "").toIntOrNull()?.let { it > 6 } == true
+
         internal fun cacheable(url: String) = !url.contains("/releases?per_page=") ||
             url.endsWith("/releases?per_page=6")
 

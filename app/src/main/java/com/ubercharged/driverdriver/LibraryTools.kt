@@ -15,14 +15,16 @@ fun SavedDriver.currentSuccesses(): List<GameResult> =
         .filter { it.verdict == DriverVerdict.WORKS }
         .toList()
 
-fun SavedDriver.matchesSearch(query: String): Boolean {
+fun SavedDriver.matchesSearch(query: String, successesOnly: List<GameResult>? = null): Boolean {
+    if (successesOnly != null && successesOnly.isEmpty()) return false
     if (query.isBlank()) return true
-    return listOf(asset.name, game, emulator, notes, creator, releaseTitle).any { it.contains(query, true) } ||
-        results.any { result ->
-            result.game.contains(query, true) || result.emulator.contains(query, true) ||
-                result.gpu.contains(query, true) || result.notes.contains(query, true) ||
-                result.verdict.label.contains(query, true) || result.date.contains(query, true)
-        }
+    if (listOf(asset.name, creator, releaseTitle).any { it.contains(query, true) }) return true
+    if (successesOnly == null && listOf(game, emulator, notes).any { it.contains(query, true) }) return true
+    return (successesOnly ?: results).any { result ->
+        result.game.contains(query, true) || result.emulator.contains(query, true) ||
+            result.gpu.contains(query, true) || result.notes.contains(query, true) ||
+            result.verdict.label.contains(query, true) || result.date.contains(query, true)
+    }
 }
 
 fun workingSetups(entries: List<SavedDriver>, title: String, gpu: String): List<WorkingSetup> {

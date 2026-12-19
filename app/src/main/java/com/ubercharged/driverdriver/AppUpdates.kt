@@ -77,10 +77,7 @@ class AppUpdates(private val app: DriverDriverApp) {
 
     suspend fun check(manual: Boolean = false) = withContext(Dispatchers.Main.immediate) {
         val before = state.value
-        if (before.checking) {
-            if (!before.automatic) manager.cancel(CHANNEL, NOTIFICATION)
-            return@withContext
-        }
+        if (before.checking) return@withContext
         if (!manual && !before.due(System.currentTimeMillis(), prefs.getLong("attempt", 0))) {
             updateAlert()
             return@withContext
@@ -136,7 +133,6 @@ class AppUpdates(private val app: DriverDriverApp) {
             .setContentTitle("Driver Driver ${release.version} is available")
             .setContentText("See what’s new and download the APK on GitHub.")
             .setContentIntent(open)
-            .setOnlyAlertOnce(true)
             .setAutoCancel(true)
             .build()
         if (manager.postIfAllowed(CHANNEL, NOTIFICATION, alert)) {

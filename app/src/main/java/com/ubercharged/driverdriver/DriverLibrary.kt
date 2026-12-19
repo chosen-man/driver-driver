@@ -78,7 +78,11 @@ class DriverLibrary(context: Context) {
             "File shared, pinned or changed. Refresh the library."
         }
         check(delete()) { "Could not delete this file" }
-        write(rows.map { if (it.documentUri == uri) it.copy(documentUri = null) else it })
+        try {
+            write(rows.map { if (it.documentUri == uri) it.copy(documentUri = null) else it })
+        } catch (_: Exception) {
+            error("File deleted. Couldn’t save the change to My drivers. Check available storage.")
+        }
     }
 
     fun forget(entry: SavedDriver) = synchronized(lock) {

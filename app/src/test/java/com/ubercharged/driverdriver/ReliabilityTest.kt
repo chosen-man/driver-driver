@@ -28,6 +28,29 @@ class ReliabilityTest {
         assertEquals(listOf(ok), saved.copy(results = listOf(issue, ok)).currentSuccesses())
     }
 
+    @Test fun knownGoodSearchDoesNotMatchAnUnrelatedFailedGame() {
+        val failed = issue.copy(game = "Another title", notes = "crashes on start")
+        val entry = saved.copy(game = failed.game, notes = failed.notes, results = listOf(ok, failed))
+        val successes = entry.currentSuccesses()
+        assertTrue(entry.matchesSearch("Another title"))
+        assertFalse(entry.matchesSearch("Another title", successes))
+        assertFalse(entry.matchesSearch("crashes", successes))
+        assertTrue(entry.matchesSearch("Example", successes))
+        assertTrue(entry.matchesSearch("shadows", successes))
+        assertFalse(entry.matchesSearch("", emptyList()))
+    }
+
+    @Test fun migrationOnlyDropsObsoleteHistoryEntries() {
+        val base = "https://api.github.com/repos/owner/repo/releases"
+        for (prefix in listOf("body:", "time:", "etag:")) {
+            assertTrue(GitHubClient.obsoleteHistoryKey("$prefix$base?per_page=96"))
+            assertFalse(GitHubClient.obsoleteHistoryKey("$prefix$base?per_page=6"))
+            assertFalse(GitHubClient.obsoleteHistoryKey("$prefix$base/latest"))
+        }
+        assertFalse(GitHubClient.obsoleteHistoryKey("other:$base?per_page=12"))
+        assertFalse(GitHubClient.obsoleteHistoryKey("trimmed_history"))
+    }
+
     @Test fun failedHistoryLoadKeepsPreviousAndDropsDisabledSources() {
         val other = release.copy(sourceRepo = "two/repo")
         val refreshed = other.copy(tag = "v2", publishedAt = "2026-12-12")
