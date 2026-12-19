@@ -272,7 +272,9 @@ On smaller screens, **Drivers**, **My drivers** and **Games** sit along the bott
 
 ## Project information
 
-[Release history](https://github.com/chosen-man/driver-driver/releases) · [Security policy](SECURITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+[Release history](https://github.com/chosen-man/driver-driver/releases) · [APK license](LICENSE) · [Security policy](SECURITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+
+You can download and use the official APK for free. App stores and update services can also host the unchanged, signed APK and deliver free updates under the [APK license](LICENSE). Please link to the [official releases](https://github.com/chosen-man/driver-driver/releases) and the license in the listing. The source code and branding have separate restrictions.
 
 <details>
 <summary>Build from source and configure signing</summary>
