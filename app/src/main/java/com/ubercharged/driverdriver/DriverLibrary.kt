@@ -1,12 +1,17 @@
 package com.ubercharged.driverdriver
 
 import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 
 /** Local records only. Notes and game names are never sent to GitHub. */
 class DriverLibrary(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("driver_library", Context.MODE_PRIVATE)
+    private val library = MutableStateFlow<List<SavedDriver>>(emptyList())
+    val entries = library.asStateFlow()
+    private var cachedJson: String? = null
     @Volatile
     private var readError: String? = null
 
@@ -14,14 +19,24 @@ class DriverLibrary(context: Context) {
 
     fun all(): List<SavedDriver> = synchronized(lock) {
         try {
-            val entries = JSONArray(prefs.getString("entries", "[]"))
-            val decoded = (0 until entries.length()).map { decode(entries.getJSONObject(it)) }
-            readError = null
-            decoded.sortedByDescending { it.savedAt }
+            val raw = prefs.getString("entries", "[]") ?: "[]"
+            if (cachedJson == raw) return@synchronized entries.value
+            val rows = JSONArray(raw)
+            val decoded = (0 until rows.length()).map { decode(rows.getJSONObject(it)) }
+            publish(raw, decoded)
         } catch (_: Exception) {
             readError = "Saved driver notes could not be read. They have been left untouched."
+            cachedJson = null
+            library.value = emptyList()
             emptyList()
         }
+    }
+
+    private fun publish(raw: String, rows: List<SavedDriver>): List<SavedDriver> {
+        readError = null
+        cachedJson = raw
+        library.value = rows.sortedByDescending { it.savedAt }
+        return library.value
     }
 
     fun exportJson(): String = synchronized(lock) {
@@ -37,10 +52,11 @@ class DriverLibrary(context: Context) {
         val recoveringCorruptData = readError != null
         if (recoveringCorruptData) check(prefs.edit().putString("recovery_"+System.currentTimeMillis(),prefs.getString("entries","")).commit())
         val merged = if (recoveringCorruptData) imported else mergeEntries(existing, imported)
-        check(prefs.edit().putString("entries", JSONArray(merged.map(::encode)).toString()).commit()) {
+        val raw = JSONArray(merged.map(::encode)).toString()
+        check(prefs.edit().putString("entries", raw).commit()) {
             "Could not save the imported driver library"
         }
-        readError = null
+        publish(raw, merged)
         recoveringCorruptData
     }
 
@@ -55,15 +71,27 @@ class DriverLibrary(context: Context) {
         write(entries.filterNot { it.asset.downloadUrl == entry.asset.downloadUrl } + updated)
     }
 
-    fun detach(uri:String) = synchronized(lock) {
-        write(all().map { if(it.documentUri==uri) it.copy(documentUri=null) else it })
+    fun deleteArchive(entry: SavedDriver, delete: () -> Boolean) = synchronized(lock) {
+        val rows = all()
+        val uri = requireNotNull(entry.documentUri)
+        check(!entry.pinned && rows.singleOrNull { it.documentUri == uri } == entry) {
+            "File shared, pinned or changed. Refresh the library."
+        }
+        check(delete()) { "Could not delete this file" }
+        write(rows.map { if (it.documentUri == uri) it.copy(documentUri = null) else it })
     }
 
-    fun forget(url: String) = synchronized(lock) { write(all().filterNot { it.asset.downloadUrl == url }) }
+    fun forget(entry: SavedDriver) = synchronized(lock) {
+        val rows = all()
+        check(!entry.pinned && entry in rows) { "Entry changed. Review it before trying again." }
+        write(rows - entry)
+    }
 
     private fun write(entries: List<SavedDriver>) {
         check(readError == null) { readError ?: "Saved driver notes could not be read." }
-        prefs.edit().putString("entries", JSONArray(entries.map(::encode)).toString()).apply()
+        val raw = JSONArray(entries.map(::encode)).toString()
+        check(prefs.edit().putString("entries", raw).commit()) { "Could not save My drivers. Check available storage." }
+        publish(raw, entries)
     }
 
     companion object {

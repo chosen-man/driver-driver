@@ -67,6 +67,20 @@ object DriverCatalog {
     fun enabledSources(sources: List<DriverSource>): List<DriverSource> =
         sources.filter { it.enabled }
 
+    /** Keep the previous page only for sources that failed or were outside this refresh. */
+    fun mergeReleases(
+        previous: List<DriverRelease>,
+        snapshot: CatalogSnapshot,
+        requested: Set<String>,
+        enabled: Set<String>,
+    ): List<DriverRelease> {
+        val retained = previous.filter { it.sourceRepo !in requested || it.sourceRepo in snapshot.failures }
+        return (snapshot.releases + retained)
+            .filter { it.sourceRepo in enabled }
+            .distinctBy { it.sourceRepo to it.tag }
+            .sortedByDescending { it.publishedAt }
+    }
+
     fun isDriverAsset(name: String): Boolean {
         val lower = name.lowercase()
         return lower.endsWith(".zip") || lower.endsWith(".adpkg") || lower.endsWith(".adpkg.zip")

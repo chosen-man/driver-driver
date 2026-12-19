@@ -1,5 +1,6 @@
 package com.ubercharged.driverdriver
 
+import androidx.core.content.edit
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
@@ -13,6 +14,7 @@ class GitHubClient(private val accessToken: String? = null, context: android.con
     var depth = 1
     var allowStale = true
     private var cachedOnly = false
+    var loadMetadata = true
     data class Response(val body: String, val rateLimitRemaining: Int?)
     private data class SourceResult(
         val source: DriverSource,
@@ -27,6 +29,7 @@ class GitHubClient(private val accessToken: String? = null, context: android.con
     }
 
     fun loadCatalog(sources: List<DriverSource>): CatalogSnapshot {
+        if (sources.isEmpty()) return CatalogSnapshot()
         val executor = Executors.newFixedThreadPool(minOf(MAX_PARALLEL_SOURCES, sources.size).coerceAtLeast(1))
         val results = try {
             executor.invokeAll(sources.map { source ->
@@ -54,7 +57,8 @@ class GitHubClient(private val accessToken: String? = null, context: android.con
         try {
             val repoUrl="https://api.github.com/repos/${source.repo}"
             val body=cache?.getString("body:$repoUrl",null)
-            val repoResponse = if(body!=null && System.currentTimeMillis()-cache.getLong("time:$repoUrl",0)<86400000) Response(body,null)
+            val repoResponse = if (!loadMetadata) Response("{}", null)
+                else if(body!=null && System.currentTimeMillis()-cache.getLong("time:$repoUrl",0) in 0L until 86400000L) Response(body,null)
                 else runCatching { get(repoUrl, staleResponses) }.getOrElse { Response("{}",null) }
             remaining = repoResponse.rateLimitRemaining ?: remaining
             val repoJson = JSONObject(repoResponse.body)
@@ -72,11 +76,11 @@ class GitHubClient(private val accessToken: String? = null, context: android.con
             )
             remaining = releaseResponse.rateLimitRemaining ?: remaining
             releases += parseReleases(hydrated, JSONArray(releaseResponse.body))
-            if (releases.none { !it.prerelease } && !cachedOnly) {
+            if (releases.none { !it.prerelease }) {
                 try {
                     val stable=get("https://api.github.com/repos/${source.repo}/releases/latest",staleResponses)
                     releases += parseReleases(hydrated, JSONArray().put(JSONObject(stable.body)))
-                } catch (e:Exception) { if(e.message?.startsWith("Repository or release")!=true) throw e }
+                } catch (e:Exception) { if (!cachedOnly && e.message?.startsWith("Repository or release") != true) throw e }
             }
             if (staleResponses.isNotEmpty()) {
                 failure = "Showing saved releases: ${staleResponses.first()}"
@@ -84,12 +88,7 @@ class GitHubClient(private val accessToken: String? = null, context: android.con
         } catch (error: Exception) {
             failure = error.message ?: "Could not load releases"
         }
-        return SourceResult(hydrated, releases, remaining, failure)
-    }
-
-    fun loadLatestAssets(repo: String): List<DriverAsset> {
-        val response = get("https://api.github.com/repos/$repo/releases/latest")
-        return parseAssets(JSONObject(response.body).optJSONArray("assets") ?: JSONArray())
+        return SourceResult(hydrated, releases.distinctBy { it.tag }, remaining, failure)
     }
 
     fun release(repo:String, tag:String):DriverRelease {
@@ -119,12 +118,14 @@ class GitHubClient(private val accessToken: String? = null, context: android.con
             setRequestProperty("User-Agent", USER_AGENT)
             setRequestProperty("Accept", "application/octet-stream")
         }
-        val code = connection.responseCode
-        if (code !in 200..299) {
+        try {
+            val code = connection.responseCode
+            check(code == 200) { "Download failed with HTTP $code" }
+            return connection to BufferedInputStream(connection.inputStream)
+        } catch (failure: Exception) {
             connection.disconnect()
-            error("Download failed with HTTP $code")
+            throw failure
         }
-        return connection to BufferedInputStream(connection.inputStream)
     }
 
     private fun parseReleases(source: DriverSource, json: JSONArray): List<DriverRelease> = buildList {
@@ -153,7 +154,8 @@ class GitHubClient(private val accessToken: String? = null, context: android.con
         for (index in 0 until json.length()) {
             val asset = json.getJSONObject(index)
             val name = asset.optString("name")
-            if (!DriverCatalog.isDriverAsset(name)) continue
+            if (!DriverCatalog.isDriverAsset(name) || asset.optLong("size") <= 0 || asset.optLong("id") <= 0 ||
+                asset.optString("state") != "uploaded" || !asset.optString("browser_download_url").startsWith("https://github.com/")) continue
             add(
                 DriverAsset(
                     id = asset.optLong("id"),
@@ -184,7 +186,7 @@ class GitHubClient(private val accessToken: String? = null, context: android.con
             val code = connection.responseCode
             if (code == 304) {
                 val saved = cache?.getString("body:$url", null) ?: error("Saved response missing; refresh again")
-                cache.edit().putLong("time:$url",System.currentTimeMillis()).apply()
+                cache.edit { putLong("time:$url", System.currentTimeMillis()) }
                 return Response(saved, connection.getHeaderField("X-RateLimit-Remaining")?.toIntOrNull())
             }
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
@@ -198,8 +200,15 @@ class GitHubClient(private val accessToken: String? = null, context: android.con
                 404 -> "Repository or release not found. Check the source address."
                 else -> "GitHub returned HTTP $code"
             })
-            cache?.edit()?.putString("body:$url", body)
-                ?.putLong("time:$url", System.currentTimeMillis())?.putString("etag:$url", connection.getHeaderField("ETag"))?.apply()
+            // Keep the normal six-release feed for offline launches. History pages
+            // overlap one another and can be many megabytes in a preferences file.
+            if (cache != null && cacheable(url)) {
+                cache.edit {
+                    putString("body:$url", body)
+                    putLong("time:$url", System.currentTimeMillis())
+                    putString("etag:$url", connection.getHeaderField("ETag"))
+                }
+            }
             Response(body, connection.getHeaderField("X-RateLimit-Remaining")?.toIntOrNull())
         } catch (error: Exception) {
             if (!allowStale) throw error
@@ -212,6 +221,9 @@ class GitHubClient(private val accessToken: String? = null, context: android.con
     }
 
     companion object {
+        internal fun cacheable(url: String) = !url.contains("/releases?per_page=") ||
+            url.endsWith("/releases?per_page=6")
+
         private const val USER_AGENT = "DriverDriver-Android/0.9"
         private const val MAX_PARALLEL_SOURCES = 4
     }

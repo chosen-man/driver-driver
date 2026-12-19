@@ -22,14 +22,14 @@ class EmuReadyClient {
         val json = get("games.get", JSONObject().put("search", query.trim().take(100)).put("limit", 20))
         return objects(json.optJSONArray("games")).filter { !it.optBoolean("isErotic") }.map {
             CommunityGame(it.getString("id"), it.getString("title"), it.optJSONObject("system")?.optString("name").orEmpty(), it.optJSONObject("_count")?.optInt("listings") ?: 0)
-        }
+        }.distinctBy { it.id }
     }
 
     data class Page(val rows:List<CommunityReport>, val total:Int, val more:Boolean)
     fun reports(gameId: String, page:Int = 1): Page {
         val data = get("listings.get", JSONObject().put("gameIds", JSONArray().put(gameId)).put("page",page).put("limit",50))
         val meta = data.getJSONObject("pagination")
-        return Page(objects(data.getJSONArray("listings")).filter { it.optString("status") == "APPROVED" }.map(::parseReport),
+        return Page(objects(data.getJSONArray("listings")).filter { it.optString("status") == "APPROVED" }.map(::parseReport).distinctBy { it.id },
             meta.getInt("total"),meta.optBoolean("hasNextPage"))
     }
 

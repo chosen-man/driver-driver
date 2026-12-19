@@ -1,7 +1,6 @@
 package com.ubercharged.driverdriver
 
-import android.content.Intent
-import android.net.Uri
+import androidx.core.content.edit
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -60,24 +59,28 @@ fun GameReportsScreen(session: GameSession, library: List<SavedDriver>, onRestor
             finally { busy = false }
         }
     }
-    fun open(url: String) { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+    fun open(url: String) = context.openWebLink(url)
     LaunchedEffect(gpu) { if (!gpu.startsWith("Adreno ")) sameGpu = false }
     val setups = remember(library,selected,gpu) { workingSetups(library,selected?.title.orEmpty(),gpu) }
-    val matchingReports = reports.filter { !sameGpu || it.gpu.equals(gpu, true) }
-        .sortedWith(compareByDescending<CommunityReport> { it.gpu.equals(gpu, true) }.thenByDescending { it.date })
+    val matchingReports = remember(reports, sameGpu, gpu) {
+        reports.filter { !sameGpu || it.gpu.equals(gpu, true) }
+            .sortedWith(compareByDescending<CommunityReport> { it.gpu.equals(gpu, true) }.thenByDescending { it.date })
+    }
+    val game = selected
     LazyColumn(Modifier.fillMaxSize(), state=session.list, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        if(selected==null) item {
+        if(game==null) item {
             Text("Search sends your query to EmuReady. Your test notes stay on this device.",fontSize=12.sp)
             OutlinedTextField(query, { query = it.take(100) }, Modifier.fillMaxWidth(), label = { Text("Search a game") }, singleLine = true)
             Button(enabled = !busy && query.trim().length >= 2, onClick = { request {
-                val result = withContext(Dispatchers.IO) { client.search(query) }
+                val term = query
+                val result = withContext(Dispatchers.IO) { client.search(term) }
                 games = result; selected = null; reports = emptyList(); searched = true
             } }) { Text("Find games") }
             if (!searched) TextButton(onClick={open("https://www.emuready.com")}) { Text("About EmuReady ↗") }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
-        if (selected == null) {
+        if (game == null) {
             item {
                 val bookmarks = context.getSharedPreferences("reports",0).all
                 bookmarks.filterValues { it.toString().contains(query,true) }.forEach { (id, label) ->
@@ -102,7 +105,7 @@ fun GameReportsScreen(session: GameSession, library: List<SavedDriver>, onRestor
                 TextButton(enabled = !busy, onClick = { selected = null }) { Text("Back to games") }
                 if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 error?.let { Text(it,color=MaterialTheme.colorScheme.error) }
-                Text(selected!!.title, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text(game.title, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 Row {
                     Checkbox(sameGpu, { sameGpu = it }, enabled=gpu.startsWith("Adreno "))
                     Text("Same GPU only ($gpu)", Modifier.padding(top = 12.dp))
@@ -122,7 +125,7 @@ fun GameReportsScreen(session: GameSession, library: List<SavedDriver>, onRestor
                 }
             }
             if(more) item { OutlinedButton(enabled=!busy,onClick={ request {
-                val id=selected!!.id
+                val id = game.id
                 val result=withContext(Dispatchers.IO) { client.reports(id,page+1) }
                 reports=(reports+result.rows).distinctBy { it.id }
                 page++; more=result.more; total=result.total
@@ -141,8 +144,10 @@ fun GameReportsScreen(session: GameSession, library: List<SavedDriver>, onRestor
                         var saved by remember(report.id) { mutableStateOf(bookmarks.contains(report.id)) }
                         TextButton(onClick={
                             saved = !saved
-                            if (saved) bookmarks.edit().putString(report.id, selected!!.title+" • "+report.emulator+" • "+report.gpu).apply()
-                            else bookmarks.edit().remove(report.id).apply()
+                            bookmarks.edit {
+                                if (saved) putString(report.id, game.title + " • " + report.emulator + " • " + report.gpu)
+                                else remove(report.id)
+                            }
                         }) { Text(if(saved) "Remove saved report" else "Save report for this game") }
                         if (report.id !in details) TextButton(enabled = !busy, onClick = { request {
                             val detail = withContext(Dispatchers.IO) { client.detail(report.id) }
@@ -150,11 +155,11 @@ fun GameReportsScreen(session: GameSession, library: List<SavedDriver>, onRestor
                         } }) { Text("Load driver & settings") }
                         else {
                             report.fields.forEach { (label, value) -> Text("$label: ${value.substringBefore("|||").take(1000)}", fontSize = 12.sp) }
-                            val matches = EmuReadyClient.matchingAssets(report.driver, releases)
+                            val matches = remember(report.driver, releases) { EmuReadyClient.matchingAssets(report.driver, releases) }
                             if (matches.isEmpty()) Text("No unique driver archive match in the loaded GitHub releases. Check the original report; older releases may be needed.", fontSize = 12.sp)
                             matches.forEach { (release, asset) ->
                                 Text("Exact filename match from ${release.sourceName}${if (release.prerelease) " (prerelease)" else ""}. Review the source before downloading.", fontSize = 12.sp)
-                                TextButton(onClick={ onSave(selected!!.title, report.emulator, release, asset) }) { Text("Save for this game") }
+                                TextButton(onClick={ onSave(game.title, report.emulator, release, asset) }) { Text("Save for this game") }
                                 OutlinedButton(onClick = { onDownload(release, asset) }) { Text("Download ${asset.name}") }
                             }
                         }

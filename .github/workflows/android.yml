@@ -12,4 +12,4 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
-      - run: bash gradlew testDebugUnitTest assembleDebug lintRelease --no-daemon
+      - run: bash gradlew testDebugUnitTest assembleDebug assembleRelease lintRelease --no-daemon

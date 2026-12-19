@@ -2,98 +2,113 @@ package com.ubercharged.driverdriver
 
 import android.content.Context
 import android.net.Uri
+import androidx.core.content.edit
 
 class AppPreferences(context: Context) {
     private val prefs = context.getSharedPreferences("driver_driver", Context.MODE_PRIVATE)
 
-    var destinationUri: Uri?
-        get() = prefs.getString(KEY_DESTINATION, null)?.let(Uri::parse)
-        set(value) { prefs.edit().putString(KEY_DESTINATION, value?.toString()).apply() }
+    var requestedNotifications: Boolean
+        get() = prefs.getBoolean("requested_notifications", false)
+        set(value) { prefs.edit { putBoolean("requested_notifications", value) } }
 
-    var destinationName: String?
+    val destinationUri: Uri?
+        get() = prefs.getString(KEY_DESTINATION, null)?.let(Uri::parse)
+
+    val destinationName: String?
         get() = prefs.getString(KEY_DESTINATION_NAME, null)
-        set(value) { prefs.edit().putString(KEY_DESTINATION_NAME, value).apply() }
+
+    fun selectDestination(folder: Uri, name: String) = synchronized(downloadLock) {
+        prefs.edit {
+            if (destinationUri != folder) remove(KEY_DOWNLOADED_URLS)
+            putString(KEY_DESTINATION, folder.toString())
+            putString(KEY_DESTINATION_NAME, name)
+        }
+    }
 
     var autoUpdate: Boolean
         get() = prefs.getBoolean(KEY_AUTO_UPDATE, false)
-        set(value) { prefs.edit().putBoolean(KEY_AUTO_UPDATE, value).apply() }
+        set(value) { prefs.edit { putBoolean(KEY_AUTO_UPDATE, value) } }
 
     var enabledRepos: Set<String>
         get() = prefs.getStringSet(KEY_ENABLED_REPOS, null)?.toSet()
             ?: DriverCatalog.starter.map { it.repo }.toSet()
-        set(value) { prefs.edit().putStringSet(KEY_ENABLED_REPOS, value).apply() }
+        set(value) { prefs.edit { putStringSet(KEY_ENABLED_REPOS, value) } }
 
     var customRepos: Set<String>
         get() = prefs.getStringSet(KEY_CUSTOM_REPOS, emptySet())?.toSet().orEmpty()
-        set(value) { prefs.edit().putStringSet(KEY_CUSTOM_REPOS, value).apply() }
+        set(value) { prefs.edit { putStringSet(KEY_CUSTOM_REPOS, value) } }
 
     var downloadedUrls: Set<String>
         get() = prefs.getStringSet(KEY_DOWNLOADED_URLS, emptySet())?.toSet().orEmpty()
-        set(value) { prefs.edit().putStringSet(KEY_DOWNLOADED_URLS, value).apply() }
+        private set(value) { prefs.edit { putStringSet(KEY_DOWNLOADED_URLS, value) } }
 
     var lastUpdateSummary: String?
         get() = prefs.getString(KEY_LAST_UPDATE, null)
-        set(value) { prefs.edit().putString(KEY_LAST_UPDATE, value).apply() }
+        set(value) { prefs.edit { putString(KEY_LAST_UPDATE, value) } }
 
     var recommendedOnly: Boolean
         get() = prefs.getBoolean(KEY_RECOMMENDED_ONLY, true)
-        set(value) { prefs.edit().putBoolean(KEY_RECOMMENDED_ONLY, value).apply() }
+        set(value) { prefs.edit { putBoolean(KEY_RECOMMENDED_ONLY, value) } }
 
     var mostRecentOnly: Boolean
         get() = prefs.getBoolean(KEY_MOST_RECENT_ONLY, false)
-        set(value) { prefs.edit().putBoolean(KEY_MOST_RECENT_ONLY, value).apply() }
+        set(value) { prefs.edit { putBoolean(KEY_MOST_RECENT_ONLY, value) } }
 
     var themeMode: ThemeMode
         get() = prefs.getString(KEY_THEME_MODE, null)?.let { value ->
             ThemeMode.entries.firstOrNull { it.name == value }
         } ?: ThemeMode.AUTO
-        set(value) { prefs.edit().putString(KEY_THEME_MODE, value.name).apply() }
+        set(value) { prefs.edit { putString(KEY_THEME_MODE, value.name) } }
 
     var accentColor: AccentColor
         get() = prefs.getString(KEY_ACCENT_COLOR, null)?.let { value ->
             AccentColor.entries.firstOrNull { it.name == value }
         } ?: AccentColor.LIME
-        set(value) { prefs.edit().putString(KEY_ACCENT_COLOR, value.name).apply() }
+        set(value) { prefs.edit { putString(KEY_ACCENT_COLOR, value.name) } }
 
     var ramboMode: Boolean
         get() = prefs.getBoolean(KEY_RAMBO_MODE, false)
-        set(value) { prefs.edit().putBoolean(KEY_RAMBO_MODE, value).apply() }
+        set(value) { prefs.edit { putBoolean(KEY_RAMBO_MODE, value) } }
 
     var skipAddSourceGuide: Boolean
         get() = prefs.getBoolean(KEY_SKIP_ADD_SOURCE_GUIDE, false)
-        set(value) { prefs.edit().putBoolean(KEY_SKIP_ADD_SOURCE_GUIDE, value).apply() }
+        set(value) { prefs.edit { putBoolean(KEY_SKIP_ADD_SOURCE_GUIDE, value) } }
 
     var stableOnly: Boolean
         get() = prefs.getBoolean("stable_only", true)
-        set(value) { prefs.edit().putBoolean("stable_only", value).apply() }
+        set(value) { prefs.edit { putBoolean("stable_only", value) } }
 
     var wifiOnly: Boolean
         get() = prefs.getBoolean("wifi_only", true)
-        set(value) { prefs.edit().putBoolean("wifi_only", value).apply() }
+        set(value) { prefs.edit { putBoolean("wifi_only", value) } }
 
     var gpuGenerationOverride: Int?
         get() = prefs.getInt("gpu_generation_override", 0).takeIf { it in 6..8 }
-        set(value) { prefs.edit().putInt("gpu_generation_override", value ?: 0).apply() }
+        set(value) { prefs.edit { putInt("gpu_generation_override", value ?: 0) } }
 
     var lastCatalogCheck: String?
         get() = prefs.getString("last_catalog_check", null)
-        set(value) { prefs.edit().putString("last_catalog_check", value).apply() }
+        set(value) { prefs.edit { putString("last_catalog_check", value) } }
 
     fun markDownloaded(url: String, folder:Uri) = synchronized(downloadLock) {
         if(destinationUri!=folder) return@synchronized
         downloadedUrls = downloadedUrls + url
     }
 
+    fun unmarkDownloaded(url: String, folder: Uri) = synchronized(downloadLock) {
+        if (destinationUri == folder) downloadedUrls = downloadedUrls - url
+    }
+
     fun rule(repo:String) = prefs.getString("rule:$repo",if(DriverCatalog.extra.any { it.repo==repo }) "Notify" else "Download") ?: "Download"
-    fun rule(repo:String,value:String) = prefs.edit().putString("rule:$repo",value).apply()
+    fun rule(repo:String,value:String) = prefs.edit { putString("rule:$repo",value) }
     fun unmetered(repo:String) = prefs.getBoolean("unmetered:$repo",false)
-    fun unmetered(repo:String,value:Boolean) = prefs.edit().putBoolean("unmetered:$repo",value).apply()
+    fun unmetered(repo:String,value:Boolean) = prefs.edit { putBoolean("unmetered:$repo",value) }
     fun limit(repo:String) = prefs.getInt("limit:$repo",0)
-    fun limit(repo:String,value:Int) = prefs.edit().putInt("limit:$repo",value).apply()
-    fun notified(repo:String,tag:String):Boolean {
-        if(prefs.getString("seen:$repo",null)==tag) return true
-        prefs.edit().putString("seen:$repo",tag).apply()
-        return false
+    fun limit(repo:String,value:Int) = prefs.edit { putInt("limit:$repo",value) }
+    fun notified(repo: String, tag: String) = prefs.getString("seen:$repo", null) == tag
+
+    fun markNotified(repo: String, tag: String) {
+        prefs.edit { putString("seen:$repo", tag) }
     }
 
     fun configureCreators(profile: DeviceProfile) {
@@ -102,7 +117,7 @@ class AppPreferences(context: Context) {
         if (!prefs.contains(KEY_ENABLED_REPOS) && profile.label=="Adreno 722") {
             enabledRepos = DriverCatalog.recommended(profile).map { it.repo }.toSet()
         }
-        prefs.edit().putStringSet(KEY_SEEN_CURATED_REPOS, DriverCatalog.curated.map { it.repo }.toSet()).apply()
+        prefs.edit { putStringSet(KEY_SEEN_CURATED_REPOS, DriverCatalog.curated.map { it.repo }.toSet()) }
     }
 
     // A previously custom source can now be built in. Preserve choices and rules even
@@ -111,18 +126,20 @@ class AppPreferences(context: Context) {
         val custom=customRepos
         val promoted=custom.filter { old -> DriverCatalog.curated.any { it.repo.equals(old,true) } }
         if(promoted.isEmpty()) return
-        val editor=prefs.edit()
         val enabled=enabledRepos.toMutableSet()
-        for(old in promoted) {
-            val repo=DriverCatalog.curated.first { it.repo.equals(old,true) }.repo
-            if(enabled.remove(old)) enabled.add(repo)
-            if(old!=repo) {
-                if(!prefs.contains("rule:$repo")) editor.putString("rule:$repo",rule(old))
-                if(!prefs.contains("limit:$repo")) editor.putInt("limit:$repo",limit(old))
-                if(!prefs.contains("unmetered:$repo")) editor.putBoolean("unmetered:$repo",unmetered(old))
+        prefs.edit {
+            for (old in promoted) {
+                val repo = DriverCatalog.curated.first { it.repo.equals(old, true) }.repo
+                if (enabled.remove(old)) enabled.add(repo)
+                if (old != repo) {
+                    if (!prefs.contains("rule:$repo")) putString("rule:$repo", rule(old))
+                    if (!prefs.contains("limit:$repo")) putInt("limit:$repo", limit(old))
+                    if (!prefs.contains("unmetered:$repo")) putBoolean("unmetered:$repo", unmetered(old))
+                }
             }
+            putStringSet(KEY_CUSTOM_REPOS, custom - promoted.toSet())
+            putStringSet(KEY_ENABLED_REPOS, enabled)
         }
-        editor.putStringSet(KEY_CUSTOM_REPOS,custom-promoted.toSet()).putStringSet(KEY_ENABLED_REPOS,enabled).apply()
     }
 
     companion object {

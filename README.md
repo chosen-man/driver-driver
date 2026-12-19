@@ -16,11 +16,11 @@ Some emulators let you try another driver for a game. That can help with missing
 
 Driver Driver finds and downloads files. **You choose which driver to use inside your emulator.** This leaves Android’s system driver alone. You don't need root or a GitHub account.
 
-**Already set up?** [Find a game](#games) · [Add a creator](#add) · [Automatic downloads](#updates) · [GitHub sign-in](#login) · [Files and backups](#files)
+**Already set up?** [Find a game](#games) · [Add a creator](#add) · [App updates](#app-updates) · [Automatic driver downloads](#updates) · [GitHub sign-in](#login) · [Files and backups](#files)
 
 ## Your first game
 
-This walkthrough uses **Driver Driver 0.9.1** on a Retroid Pocket 6. Tap any screenshot to enlarge it. On a wider screen, look for the folder and creator controls in the side panel. The **?** at the top opens the in-app guide.
+These examples use **Driver Driver 0.9.1 and 0.9.2** on a Retroid Pocket 6. Tap any screenshot to enlarge it. On a wider screen, look for the folder and creator controls in the side panel. The **?** at the top opens the in-app guide.
 
 <a id="first-download"></a>
 ### 1. Install Driver Driver
@@ -102,7 +102,7 @@ Tap **Log test**, enter the game title and emulator version, choose **Known good
 
 ![Game notes dialog with fields for the game and emulator version. Scroll inside the dialog for the verdict and notes.](docs/screenshots/guide/notes.png)
 
-**Known good only** helps you find files you've marked as working. **Share setup** previews the game, emulator, GPU, driver and verdict without your private notes. **Share archive** sends the actual file to an app you choose.
+**Known good only** uses the latest completed test for each game, emulator and GPU. A failed retest replaces the earlier success for that combination. Both tests stay in your notes. **Share setup** previews the game, emulator, GPU, driver and verdict without your private notes. **Share archive** sends the actual file to an app you choose.
 
 <a id="games"></a>
 ## Find a driver by game
@@ -131,6 +131,20 @@ The list is handpicked. It doesn't automatically find every GitHub project.
 4. Tap **Add source**. Custom sources start in notification mode. To propose a source for everyone, tap **Creators → Suggest a creator** and review the public GitHub issue before submitting it.
 
 ![Add a GitHub creator dialog showing the owner/repository field and Add source button.](docs/screenshots/guide/add.png)
+
+<a id="app-updates"></a>
+## Update Driver Driver itself
+
+**Coming from 0.9.1 or earlier?** [Install the latest APK](#first-download) once to get app alerts. The older versions only check for driver releases.
+
+1. Tap the **gear**. Under **App updates** you can see your installed version, the last successful check and **Check now**.
+2. Leave **Automatic app checks** on for a banner when a new stable APK is ready. Driver Driver checks GitHub on opening if it hasn't checked recently and schedules a background check about every 12 hours. Android decides the timing. You can turn this off and use **Check now** at any time.
+3. To hear about updates while the app is closed, tap **Enable Android alerts** and allow notifications. If you previously blocked alerts, enable **Driver Driver app updates** in Android's notification settings. You'll still see the banner with Android notifications off.
+4. Tap the banner, the notification or the new version in Settings. Review the release on GitHub, download the **.apk** under **Assets**, open it and choose **Update**. Keep your existing installation so your notes and creator choices carry over.
+
+![App updates on the RP6 showing the installed version, Check now, Android alerts, the last successful check and the automatic checks switch.](docs/screenshots/guide/app-updates.png)
+
+Closing the banner hides it for that version. The release stays available in Settings. If a check fails, the last successful check time stays visible. App checks use the public Driver Driver release page and work without GitHub sign-in, a driver folder or automatic driver downloads.
 
 <a id="updates"></a>
 ## Set up automatic downloads
@@ -197,6 +211,7 @@ Both actions ask for confirmation. **Unpin** a protected archive first. If the a
 | What you see | What to try |
 | --- | --- |
 | No drivers listed | Enable a creator, clear the search and tap refresh. Check your connection and any error beside the source. |
+| A creator failed to refresh | Tap **Details** for the reason. **Retry failed** checks just the affected creators. Saved results may be older than GitHub. |
 | A version is missing | Turn off **Show most recent only** and tap **Older releases**. Repeat to expand the search up to 96 releases per source. **Hide GitHub prereleases** follows the creator's GitHub label. |
 | Unsure which version changed something | Tap **Compare** on one release and **Compare now** on another. Read the notes and filenames together. Tap **Clear comparison** on the first release when done. |
 | The emulator can't see the file | Check **My drivers** for **File linked**. A **Saved for later** entry still needs downloading. Open the creator subfolder and check the emulator accepts that archive type. |
@@ -243,6 +258,8 @@ Official release builds are signed with the private Driver Driver release key. T
 - `DRIVER_DRIVER_KEYSTORE_PASSWORD`
 - `DRIVER_DRIVER_KEY_ALIAS`
 - `DRIVER_DRIVER_KEY_PASSWORD`
+
+Release builds use R8 and resource shrinking. Keep the matching `app/build/outputs/mapping/release/mapping.txt` privately for crash reports. Publish the signed APK as `Driver-Driver-vX.Y.Z.apk` on a full `vX.Y.Z` release marked latest. The app checks for that file and tag together.
 
 With those variables set, run `bash gradlew :app:assembleRelease`. Without them, Gradle can still create an unsigned release build for local inspection, but it must not be distributed as an official Driver Driver release.
 

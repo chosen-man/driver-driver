@@ -22,6 +22,7 @@ object DownloadTransfer {
             if (cancelled()) throw InterruptedIOException("Download cancelled")
             val read = input.read(buffer)
             if (read < 0) break
+            check(expected <= 0 || read <= expected - total) { "Download exceeds the published file size" }
             output.write(buffer, 0, read)
             digest?.update(buffer, 0, read)
             total += read

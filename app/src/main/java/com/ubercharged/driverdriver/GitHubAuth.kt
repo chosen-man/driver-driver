@@ -1,6 +1,7 @@
 package com.ubercharged.driverdriver
 
 import android.content.Context
+import androidx.core.content.edit
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -18,9 +19,8 @@ import kotlinx.coroutines.*
 class GitHubAuthStore(context: Context) {
     private val prefs = context.getSharedPreferences("driver_driver_auth", Context.MODE_PRIVATE)
 
-    var userName: String?
+    val userName: String?
         get() = prefs.getString(KEY_USER, null)
-        set(value) { prefs.edit().putString(KEY_USER, value).apply() }
 
     private fun encrypt(token: String, name: String, ivName: String): android.content.SharedPreferences.Editor {
         val cipher = Cipher.getInstance(TRANSFORMATION)
@@ -55,7 +55,7 @@ class GitHubAuthStore(context: Context) {
     } catch (_: Exception) { null }
 
     fun clear() {
-        prefs.edit().clear().apply()
+        prefs.edit { clear() }
     }
 
     private fun key(): SecretKey {

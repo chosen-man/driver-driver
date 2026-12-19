@@ -11,12 +11,12 @@ import android.content.Context
 import androidx.activity.viewModels
 import android.content.Intent
 import android.net.Uri
+import androidx.core.net.toUri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -128,13 +128,23 @@ class MainActivity : ComponentActivity() {
     private var pendingImport by mutableStateOf<String?>(null)
     private var pendingCount by mutableStateOf(0)
     private var pendingDuplicates by mutableStateOf(0)
-    private fun io(action:()->String) {
+    private var savedByUrl by mutableStateOf<Map<String, SavedDriver>>(emptyMap())
+
+    private fun <T> runTask(action: () -> T, success: (T) -> Unit) {
         activityScope.launch {
             try {
-                val (msg,entries)=withContext(Dispatchers.IO) { action() to library.all() }
-                uiState=uiState.copy(message=msg,library=entries,downloadedUrls=preferences.downloadedUrls)
-            } catch(e:Exception) { uiState=uiState.copy(message=e.message ?: "Operation failed") }
+                val result = withContext(Dispatchers.IO) { action() }
+                success(result)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                uiState = uiState.copy(message = failure.message ?: "Operation failed")
+            }
         }
+    }
+
+    private fun io(action: () -> String) = runTask(action) { message ->
+        uiState = uiState.copy(message = message, downloadedUrls = preferences.downloadedUrls)
     }
     override fun onSaveInstanceState(outState:Bundle) {
         outState.putString("tab",selectedTab)
@@ -142,6 +152,7 @@ class MainActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
     }
     private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val appUpdates get() = (application as DriverDriverApp).appUpdates
     private val login get() = (application as DriverDriverApp).signIn
     private var showLogin by mutableStateOf(false)
     private var loginStatus by mutableStateOf(LoginStatus())
@@ -157,7 +168,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         preferences = AppPreferences(this)
-        library = DriverLibrary(this)
+        library = (application as DriverDriverApp).library
         authStore = GitHubAuthStore(this)
         detectedDeviceProfile = DeviceProfile("Detecting device…", null)
         deviceProfile = DeviceAdvisor.withOverride(detectedDeviceProfile, preferences.gpuGenerationOverride)
@@ -174,19 +185,27 @@ class MainActivity : ComponentActivity() {
             ramboMode = preferences.ramboMode,
             stableOnly = preferences.stableOnly,
             wifiOnly = preferences.wifiOnly,
-            library = library.all(),
+            library = library.entries.value,
             lastChecked = preferences.lastCatalogCheck,
             message = library.error(),
         )
         selectedTab=savedInstanceState?.getString("tab") ?: "Drivers"
         uiState=uiState.copy(searchQuery=savedInstanceState?.getString("search").orEmpty())
+        activityScope.launch {
+            withContext(Dispatchers.IO) { library.all() }
+            library.entries.collect { rows ->
+                savedByUrl = rows.associateBy { it.asset.downloadUrl }
+                uiState = uiState.copy(library = rows, message = library.error() ?: uiState.message)
+            }
+        }
         val seen=mutableSetOf<java.util.UUID>()
         var initial=true
         work.getWorkInfosByTagLiveData("archives").observe(this) { jobs ->
-            val active=jobs.filterNot { it.state.isFinished }
-            fun url(job:WorkInfo)=job.tags.first { it.startsWith("https://") }
-            uiState=uiState.copy(downloadingUrls=active.map(::url).toSet(),
-                downloadProgress=active.associate { url(it) to it.progress.getLong("bytes",0) })
+            val progress = jobs.filterNot { it.state.isFinished }.mapNotNull { job ->
+                val url = job.tags.firstOrNull { it.startsWith("https://") } ?: return@mapNotNull null
+                url to job.progress.getLong("bytes", 0)
+            }.toMap()
+            uiState = uiState.copy(downloadingUrls = progress.keys, downloadProgress = progress)
             val finished=jobs.filter { it.state.isFinished && seen.add(it.id) }
             if(!initial && finished.isNotEmpty()) io { finished.last().outputData.getString("message") ?: "Transfer cancelled" }
             initial=false
@@ -232,37 +251,39 @@ class MainActivity : ComponentActivity() {
         return (DriverCatalog.curated + custom).distinctBy { it.repo.lowercase() }.map { it.copy(enabled = it.repo in enabled) }
     }
 
-    private fun refreshCatalog(only:String?=null) {
+    private fun refreshCatalog(only: Set<String>? = null) {
         if (uiState.loadingState == LoadingState.LOADING) return
         uiState = uiState.copy(loadingState = LoadingState.LOADING)
         activityScope.launch {
             val configured = allConfiguredSources()
             val enabledSources = DriverCatalog.enabledSources(configured)
             val requestRepos = enabledSources.map { it.repo }.toSet()
+            val requested = only?.intersect(requestRepos) ?: requestRepos
             try {
                 val token = withContext(Dispatchers.IO) { authStore.token() }
                 if (token==null && uiState.githubUser!=null) uiState=uiState.copy(githubUser=null,message="Sign in again to use your GitHub allowance.")
                 val client = GitHubClient(token, this@MainActivity).also { it.depth=depth }
-                val saved = withContext(Dispatchers.IO) {
-                    client.loadSavedCatalog(enabledSources)
-                }
-                if (saved.releases.isNotEmpty() && uiState.releases.isEmpty()) {
-                    uiState = uiState.copy(
-                        sources = mergeSources(configured, saved.sources),
+                if (uiState.releases.isEmpty() && only == null) {
+                    val saved = withContext(Dispatchers.IO) { client.loadSavedCatalog(enabledSources) }
+                    if (saved.releases.isNotEmpty()) uiState = uiState.copy(
+                        sources = mergeSources(allConfiguredSources(), saved.sources),
                         releases = saved.releases,
                     )
                 }
                 val snapshot = withContext(Dispatchers.IO) {
-                    client.loadCatalog(enabledSources.filter { only==null || it.repo==only })
+                    client.loadCatalog(enabledSources.filter { it.repo in requested })
                 }
+                val enabled = preferences.enabledRepos
                 if (!refreshAfterLogin && snapshot.failures.values.any { it.contains("sign-in expired") }) uiState=uiState.copy(githubUser=null)
-                if (only==null && snapshot.failures.isEmpty()) preferences.lastCatalogCheck = Instant.now().toString()
+                if (requested.isNotEmpty() && requested == enabled && snapshot.failures.isEmpty()) {
+                    preferences.lastCatalogCheck = Instant.now().toString()
+                }
                 uiState = uiState.copy(
                     loadingState = LoadingState.READY,
-                    sources = mergeSources(configured, snapshot.sources),
-                    releases = if(only==null) snapshot.releases else (uiState.releases.filterNot { it.sourceRepo==only } + snapshot.releases).sortedByDescending { it.publishedAt },
+                    sources = mergeSources(allConfiguredSources(), snapshot.sources),
+                    releases = DriverCatalog.mergeReleases(uiState.releases, snapshot, requested, enabled),
                     rateLimitRemaining = snapshot.rateLimitRemaining,
-                    sourceErrors = if(only==null) snapshot.failures else (uiState.sourceErrors-only)+snapshot.failures,
+                    sourceErrors = ((uiState.sourceErrors - requested) + snapshot.failures).filterKeys { it in enabled },
                     lastChecked = preferences.lastCatalogCheck,
                 )
             } catch (error: Exception) {
@@ -287,7 +308,7 @@ class MainActivity : ComponentActivity() {
         val previousByRepo = uiState.sources.associateBy { it.repo }
         return configured.map { source ->
             (hydratedByRepo[source.repo] ?: previousByRepo[source.repo] ?: source)
-                .copy(enabled = source.repo in preferences.enabledRepos)
+                .copy(enabled = source.enabled)
         }.sortedByDescending { it.stars }
     }
 
@@ -297,21 +318,20 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun useDestination(uri: Uri) {
-        try {
+        runTask({
             contentResolver.takePersistableUriPermission(
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
             )
-            val name = androidx.documentfile.provider.DocumentFile.fromTreeUri(this, uri)?.name ?: "Selected folder"
-            if (preferences.destinationUri != uri) {
-                preferences.downloadedUrls = emptySet()
-                uiState = uiState.copy(downloadedUrls = emptySet())
-            }
-            preferences.destinationUri = uri
-            preferences.destinationName = name
-            uiState = uiState.copy(destinationName = name, message = "Downloads will be saved to $name")
-        } catch (error: Exception) {
-            uiState = uiState.copy(message = error.message ?: "That folder could not be used")
+            val root = androidx.documentfile.provider.DocumentFile.fromTreeUri(this, uri)
+            check(root != null && root.isDirectory && root.canWrite()) { "Choose a writable download folder." }
+            root.name ?: "Selected folder"
+        }) { name ->
+            preferences.selectDestination(uri, name)
+            uiState = uiState.copy(
+                downloadedUrls = preferences.downloadedUrls,
+                destinationName = name,
+                message = "Downloads will be saved to $name",
+            )
         }
     }
 
@@ -331,8 +351,9 @@ class MainActivity : ComponentActivity() {
         preferences.enabledRepos = enabled
         uiState = uiState.copy(
             sources = uiState.sources.map { if (it.repo == source.repo) it.copy(enabled = it.repo in enabled) else it },
+            sourceErrors = uiState.sourceErrors.filterKeys { it in enabled },
         )
-        if(source.repo in enabled) refreshCatalog(source.repo)
+        if(source.repo in enabled) refreshCatalog(setOf(source.repo))
     }
 
     private fun addCustomSource(repo: String): Boolean {
@@ -348,7 +369,7 @@ class MainActivity : ComponentActivity() {
         preferences.rule(normalized, "Notify")
         preferences.customRepos = preferences.customRepos + normalized
         preferences.enabledRepos = preferences.enabledRepos + normalized
-        refreshCatalog(normalized)
+        refreshCatalog(setOf(normalized))
         return true
     }
 
@@ -373,8 +394,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        appUpdates.refresh()
         login.resume()
-        if (::library.isInitialized) uiState = uiState.copy(library = library.all(), downloadedUrls = preferences.downloadedUrls)
+        uiState = uiState.copy(downloadedUrls = preferences.downloadedUrls)
     }
 
     override fun onDestroy() {
@@ -384,18 +406,20 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun shareDriver(entry: SavedDriver) {
-        val uri = entry.documentUri?.let(Uri::parse)
-        try {
+        runTask({
+            val uri = entry.documentUri?.let(Uri::parse)
             check(uri != null && androidx.documentfile.provider.DocumentFile.fromSingleUri(this, uri)?.exists() == true) {
                 "This file was moved or removed. Download it again to share it."
             }
+            uri
+        }) { uri ->
             startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                 type = "application/octet-stream"
                 putExtra(Intent.EXTRA_STREAM, uri)
                 clipData = ClipData.newRawUri(entry.asset.name, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }, "Open driver with"))
-        } catch (error: Exception) { uiState = uiState.copy(message = error.message ?: "Could not open file") }
+        }
     }
 
     private fun setRecommendedOnly(enabled: Boolean) {
@@ -423,7 +447,14 @@ class MainActivity : ComponentActivity() {
         login.acknowledge()
         authStore.clear()
         uiState = uiState.copy(githubUser = null, message = "Signed out of GitHub.")
-        refreshCatalog()
+        if (uiState.loadingState == LoadingState.LOADING) refreshAfterLogin = true else refreshCatalog()
+    }
+
+    private fun openNotificationSettings() {
+        runCatching {
+            startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName))
+        }.onFailure { uiState = uiState.copy(message = "Manage alerts in Android Settings → Notifications.") }
     }
 
     private fun openDonation() {
@@ -431,7 +462,7 @@ class MainActivity : ComponentActivity() {
             uiState = uiState.copy(message = "The Buy me a coffee button needs your donation URL before release.")
             return
         }
-        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.DONATION_URL)))
+        openWebLink(BuildConfig.DONATION_URL)
     }
 
     private fun setThemeMode(mode: ThemeMode) {
@@ -453,17 +484,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openStudio() {
-        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://chosenman.studio")))
+        openWebLink("https://chosenman.studio")
     }
 
-    private fun saveLibraryEntry(entry: SavedDriver, keepNotes: Boolean = false): Boolean {
-        try {
-            library.save(entry, keepNotes)
-            uiState = uiState.copy(library = library.all(), message = "Saved to My drivers")
-            return true
-        } catch (error: Exception) {
-            uiState = uiState.copy(message = error.message ?: "Could not update My drivers")
-            return false
+    private fun saveLibraryEntry(entry: SavedDriver, keepNotes: Boolean = false, onSaved: () -> Unit = {}) {
+        runTask({ library.save(entry, keepNotes) }) {
+            onSaved()
+            uiState = uiState.copy(message = "Saved to My drivers")
         }
     }
 
@@ -478,30 +505,32 @@ class MainActivity : ComponentActivity() {
                 text={Text(if(valid) url else "Share a GitHub release tag or an EmuReady listing URL.")},
                 confirmButton={ if(valid) TextButton(onClick={
                     incoming=null
-                    if(release!=null) io {
-                        releaseDetails = GitHubClient().release(release.groupValues[1],release.groupValues[2])
-                        "Review the release and source on GitHub before use."
-                    } else if(report!=null) io {
-                        val row=EmuReadyClient().detail(report.groupValues[1])
+                    if (release != null) runTask({
+                        GitHubClient().release(release.groupValues[1], release.groupValues[2])
+                    }) { details ->
+                        releaseDetails = details
+                        uiState = uiState.copy(message = "Review the release and source on GitHub before use.")
+                    } else if (report != null) runTask({ EmuReadyClient().detail(report.groupValues[1]) }) { row ->
                         session.selected.value=CommunityGame("", "Shared report","",1)
                         session.reports.value=listOf(row)
                         session.details.value=mapOf(row.id to row)
                         session.more.value=false
                         session.total.value=1
                         selectedTab="Games"
-                        "Shared EmuReady report loaded"
+                        uiState = uiState.copy(message = "Shared EmuReady report loaded")
                     }
                 }) { Text("Review") } }, dismissButton={TextButton(onClick={incoming=null}) {Text("Close")}})
         }
         var showAddSource by remember { mutableStateOf(false) }
         var showAddSourceGuide by remember { mutableStateOf(false) }
         var showHelp by remember { mutableStateOf(false) }
-        var showSettings by remember { mutableStateOf(false) }
+        var showSettings by rememberSaveable { mutableStateOf(false) }
         val requestAddSource: () -> Unit = {
             if (preferences.skipAddSourceGuide) showAddSource = true else showAddSourceGuide = true
         }
         val notifications=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if(!granted) uiState=uiState.copy(message="Notifications disabled. Check updates in Settings.")
+            appUpdates.refresh()
+            if (!granted) uiState = uiState.copy(message = "Android alerts are off. You can still check for app updates in Settings.")
         }
         val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
             if (uri != null) useDestination(uri)
@@ -514,7 +543,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         val importLibrary=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if(uri!=null) io {
+            if (uri != null) runTask({
                 val data=contentResolver.openInputStream(uri)?.bufferedReader()?.use { reader ->
                     val buf=CharArray(8192)
                     buildString {
@@ -529,10 +558,12 @@ class MainActivity : ComponentActivity() {
                 val rows=DriverLibrary.importRows(data)
                 require(rows.isNotEmpty()) { "No valid GitHub archives found in this backup" }
                 val known=library.all().map { it.asset.downloadUrl }.toSet()
-                pendingCount=rows.map { it.asset.downloadUrl }.distinct().count { it !in known }
-                pendingDuplicates=org.json.JSONObject(data).getJSONArray("entries").length()-pendingCount
-                pendingImport=data
-                "Backup checked"
+                val count = rows.count { it.asset.downloadUrl !in known }
+                Triple(data, count, org.json.JSONObject(data).getJSONArray("entries").length() - count)
+            }) { (data, count, skipped) ->
+                pendingCount = count
+                pendingDuplicates = skipped
+                pendingImport = data
             }
         }
         pendingImport?.let { data ->
@@ -543,12 +574,12 @@ class MainActivity : ComponentActivity() {
         }
 
         BoxWithConstraints(Modifier.fillMaxSize()) {
-        val fieldRail = maxWidth>=680.dp && maxWidth>maxHeight
+        val landscape = maxWidth >= 680.dp
+        val fieldRail = landscape && maxWidth > maxHeight
         if(uiState.ramboMode) FieldBackground(Modifier.matchParentSize(), fieldRail)
         Scaffold(containerColor = if(uiState.ramboMode) Color.Transparent else Ink, topBar = {
             Box(Modifier.background(if(uiState.ramboMode) Color(0xAC0D0F0B) else Panel)) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                val landscape=androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp>=680
                 @Composable fun Tabs(modifier:Modifier) {
                     Row(modifier) {
                         listOf("Drivers","My drivers","Games").forEach { tab ->
@@ -571,6 +602,7 @@ class MainActivity : ComponentActivity() {
                     IconButton(onClick = { showSettings = true }) { Icon(Icons.Outlined.Settings, "Settings", tint = Muted) }
                 }
                 if(!landscape) Tabs(Modifier.fillMaxWidth())
+                AppUpdateBanner(appUpdates)
                 uiState.message?.let { message ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(message, modifier = Modifier.weight(1f), color = OnSurface, fontSize = 12.sp, maxLines = 3)
@@ -592,16 +624,16 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }) { padding ->
-            BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
+            BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) content@{
                 val field = uiState.ramboMode
                 val rail = field && fieldRail
                 val wide = !field && maxWidth >= 840.dp
-                val pins = uiState.library.count { it.pinned }
+                val pins = remember(uiState.library) { uiState.library.count { it.pinned } }
                 val showPins: () -> Unit = { selectedTab="My drivers"; pinnedOnly=pins>0 }
                 Row(Modifier.fillMaxSize()) {
-                    if(rail) FieldPoster(Modifier.width((this@BoxWithConstraints.maxWidth*.28f).coerceIn(168.dp,290.dp)).fillMaxHeight(),false,pins,showPins)
+                    if(rail) FieldPoster(Modifier.width((this@content.maxWidth*.28f).coerceIn(168.dp,290.dp)).fillMaxHeight(),false,pins,showPins)
                     Column(Modifier.weight(1f)) {
-                    if(field && !rail && this@BoxWithConstraints.maxHeight>520.dp)
+                    if(field && !rail && this@content.maxHeight>520.dp)
                         FieldPoster(Modifier.fillMaxWidth().height(158.dp),true,pins,showPins)
                     Box(Modifier.weight(1f)) {
                 if (selectedTab == "My drivers") {
@@ -610,12 +642,18 @@ class MainActivity : ComponentActivity() {
                         onImport = { importLibrary.launch(arrayOf("application/json", "text/json")) },
                     )
                 } else if (selectedTab == "Games") {
+                    val gameReleases = remember(uiState.releases, uiState.sources, uiState.deviceProfile,
+                        uiState.stableOnly, uiState.recommendedOnly) {
+                        val active = uiState.sources.filter { it.enabled }.map { it.repo }.toSet()
+                        DeviceAdvisor.eligible(uiState.releases.filter { it.sourceRepo in active }, deviceProfile,
+                            uiState.stableOnly, uiState.recommendedOnly, false)
+                    }
                     GameReportsScreen(session, uiState.library, { entry ->
                         if(entry.documentUri!=null) shareDriver(entry)
                         else download(entry.creator,entry.asset,entry.releaseTitle,entry.releaseUrl)
-                    }, detectedDeviceProfile.label, DeviceAdvisor.eligible(uiState.releases.filter { it.sourceRepo in preferences.enabledRepos },deviceProfile,uiState.stableOnly,uiState.recommendedOnly,false),
+                    }, detectedDeviceProfile.label, gameReleases,
                         onSave={ game,emulator,r,a ->
-                            val old=uiState.library.firstOrNull { it.asset.downloadUrl==a.downloadUrl }
+                            val old = savedByUrl[a.downloadUrl]
                             editingDriver=(old ?: SavedDriver(a,r.sourceRepo.substringBefore('/'),r.title,r.htmlUrl,savedAt=Instant.now().toString())).copy(
                                 game=game,emulator=emulator,notes="",verdict=DriverVerdict.UNTESTED)
                         },onDownload = { release, asset ->
@@ -656,7 +694,7 @@ class MainActivity : ComponentActivity() {
         }
         editingDriver?.let { entry ->
             DriverNotesDialog(entry, onDismiss = { editingDriver = null }, onSave = {
-                if (saveLibraryEntry(it)) editingDriver = null
+                saveLibraryEntry(it) { editingDriver = null }
             })
         }
         releaseDetails?.let { release ->
@@ -664,7 +702,7 @@ class MainActivity : ComponentActivity() {
                 text = { Text(listOfNotNull(compare,release).distinct().joinToString("\n\n") { r ->
                     "${r.sourceName} • ${r.tag} • ${formatDate(r.publishedAt)}\n"+r.assets.joinToString("\n") { a -> a.name+" • "+formatBytes(a.sizeBytes) }+"\n"+r.notes.ifBlank { "No notes" }
                 }, modifier = Modifier.verticalScroll(rememberScrollState())) },
-                confirmButton = { TextButton(onClick = { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release.htmlUrl))) }) { Text("View on GitHub") } },
+                confirmButton = { TextButton(onClick = { openWebLink(release.htmlUrl) }) { Text("View on GitHub") } },
                 dismissButton = { TextButton(onClick = { releaseDetails = null }) { Text("Close") } })
         }
 
@@ -703,7 +741,22 @@ class MainActivity : ComponentActivity() {
 
         if (showSettings) {
             SettingsDialog(
-                requestNotifications={ if(android.os.Build.VERSION.SDK_INT>=33) notifications.launch(android.Manifest.permission.POST_NOTIFICATIONS) },
+                requestNotifications = {
+                    if (android.os.Build.VERSION.SDK_INT < 33) {
+                        openNotificationSettings()
+                    } else {
+                        val permission = android.Manifest.permission.POST_NOTIFICATIONS
+                        when {
+                            checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED ->
+                                openNotificationSettings()
+                            !preferences.requestedNotifications || shouldShowRequestPermissionRationale(permission) -> {
+                                preferences.requestedNotifications = true
+                                notifications.launch(permission)
+                            }
+                            else -> openNotificationSettings()
+                        }
+                    }
+                },
                 onDismiss = { showSettings = false },
                 onAddSource = {
                     showSettings = false
@@ -812,12 +865,12 @@ class MainActivity : ComponentActivity() {
                         Text(if(depth==16) "96 per source" else "Older releases")
                     }
                 }
-                if(uiState.sourceErrors.isNotEmpty()) StatusStrip(uiState.sourceErrors.entries.joinToString("\n") { "${it.key}: ${it.value}" })
+                if (uiState.sourceErrors.isNotEmpty()) SourceFailures()
             }
             if (uiState.loadingState == LoadingState.LOADING && uiState.releases.isEmpty()) {
                 item { LoadingCard() }
             } else if (visibleReleases.isEmpty()) {
-                item { EmptyCard() }
+                if (uiState.sourceErrors.isEmpty() || uiState.releases.isNotEmpty()) item { EmptyCard() }
             } else {
                 items(visibleReleases, key = { "${it.sourceRepo}:${it.tag}" }) { release -> ReleaseCard(release) }
             }
@@ -847,10 +900,10 @@ class MainActivity : ComponentActivity() {
             val layout = listState.layoutInfo
             val totalItems = layout.totalItemsCount
             val visibleItems = layout.visibleItemsInfo
-            if (totalItems == 0 || visibleItems.size >= totalItems) return@Canvas
+            if (totalItems == 0 || (!listState.canScrollForward && !listState.canScrollBackward)) return@Canvas
 
             val visibleFraction = (visibleItems.size.toFloat() / totalItems).coerceIn(.12f, .72f)
-            val thumbHeight = (size.height * visibleFraction).coerceAtLeast(42.dp.toPx())
+            val thumbHeight = (size.height * visibleFraction).coerceAtLeast(42.dp.toPx()).coerceAtMost(size.height)
             val firstItem = visibleItems.firstOrNull()
             val itemProgress = if (firstItem == null || firstItem.size == 0) 0f
                 else (-firstItem.offset.toFloat() / firstItem.size).coerceIn(0f, 1f)
@@ -1026,7 +1079,7 @@ class MainActivity : ComponentActivity() {
                     OutlinedTextField(repo,{repo=it.take(170)},singleLine=true,label={Text("owner/repository")})
                 }},
                 confirmButton={TextButton(enabled=DriverCatalog.isValidRepo(name),onClick={
-                    val url=Uri.parse("https://github.com/chosen-man/driver-driver/issues/new").buildUpon()
+                    val url="https://github.com/chosen-man/driver-driver/issues/new".toUri().buildUpon()
                         .appendQueryParameter("title","Creator suggestion • $name")
                         .appendQueryParameter("body","Please review https://github.com/$name/releases for the creator list.").build()
                     suggest=false
@@ -1063,6 +1116,8 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun ReleaseCard(release: DriverRelease) {
+        val wide = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width >=
+            with(androidx.compose.ui.platform.LocalDensity.current) { 680.dp.roundToPx() }
         val edge = if(uiState.ramboMode) androidx.compose.foundation.shape.CutCornerShape(topStart=12.dp,bottomEnd=12.dp) else RoundedCornerShape(20.dp)
         Card(
             colors = CardDefaults.cardColors(containerColor = if(uiState.ramboMode) Color(0xDB11140F) else Panel),
@@ -1085,13 +1140,13 @@ class MainActivity : ComponentActivity() {
                             fontSize = 12.sp,
                         )
                     }
-                    if(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 680) ReleaseActions(release)
+                    if (wide) ReleaseActions(release)
                 }
-                if(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 680) {
+                if (!wide) {
                     ReleaseActions(release)
                 }
                 HorizontalDivider(color = Line)
-                release.assets.filter { !uiState.recommendedOnly || DeviceAdvisor.isAssetRecommended(release, it, deviceProfile) }.forEach { asset -> AssetRow(release, asset) }
+                release.assets.forEach { asset -> AssetRow(release, asset) }
             }
         }
     }
@@ -1108,7 +1163,6 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun AssetRow(release: DriverRelease, asset: DriverAsset) {
-        val savedUrls = remember(uiState.library) { uiState.library.map { it.asset.downloadUrl }.toSet() }
         val downloading = asset.downloadUrl in uiState.downloadingUrls
         val downloaded = asset.downloadUrl in uiState.downloadedUrls
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1138,7 +1192,7 @@ class MainActivity : ComponentActivity() {
                         ),
                         keepNotes = true,
                     )
-                }) { Text(if (asset.downloadUrl in savedUrls) "Saved" else "Save for later") }
+                }) { Text(if (asset.downloadUrl in savedByUrl) "Saved" else "Save for later") }
             }
             Spacer(Modifier.width(10.dp))
             Button(
@@ -1159,14 +1213,22 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun StatusStrip(message: String) {
-        AnimatedVisibility(visible = true) {
-            Text(
-                message,
-                color = OnSurface,
-                fontSize = 12.sp,
-                modifier = Modifier.fillMaxWidth().background(AccentDim, RoundedCornerShape(12.dp)).padding(13.dp),
-            )
+    private fun SourceFailures() {
+        val errors = uiState.sourceErrors
+        var expanded by rememberSaveable { mutableStateOf(false) }
+        Column(Modifier.fillMaxWidth().background(AccentDim, RoundedCornerShape(12.dp)).padding(12.dp)) {
+            val affected = if (errors.size == 1) "1 creator" else "${errors.size} creators"
+            Text("Couldn’t refresh $affected. Saved results may be out of date.", color = OnSurface, fontSize = 13.sp)
+            if (expanded) errors.forEach { (repo, failure) ->
+                Text("$repo • $failure", fontSize = 12.sp, color = OnSurface)
+            }
+            FlowRow {
+                TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Hide details" else "Details") }
+                TextButton(
+                    onClick = { refreshCatalog(errors.keys) },
+                    enabled = uiState.loadingState != LoadingState.LOADING,
+                ) { Text("Retry failed") }
+            }
         }
     }
 
@@ -1251,7 +1313,7 @@ class MainActivity : ComponentActivity() {
                         Text(code.userCode,color=Accent,fontSize=23.sp,fontWeight=FontWeight.Bold)
                         Button(onClick={
                             getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("GitHub code",code.userCode))
-                            runCatching { startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/login/device"))) }
+                            runCatching { startActivity(Intent(Intent.ACTION_VIEW,"https://github.com/login/device".toUri())) }
                                 .onFailure { uiState=uiState.copy(message="Open github.com/login/device in your browser.") }
                         }) { Text("Copy code & open GitHub") }
                         TextButton(onClick={ login.checkApproval() }) { Text("I've authorized") }
@@ -1267,15 +1329,29 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
+    private fun DialogList(
+        spacing: androidx.compose.ui.unit.Dp,
+        content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
+    ) {
+        val scroll = rememberLazyListState()
+        Box(Modifier.heightIn(max = 560.dp)) {
+            LazyColumn(
+                modifier = Modifier.padding(end = 12.dp),
+                state = scroll,
+                verticalArrangement = Arrangement.spacedBy(spacing),
+                content = content,
+            )
+            VisibleScrollIndicator(scroll, Modifier.align(Alignment.CenterEnd))
+        }
+    }
+
+    @Composable
     private fun DriverHelpDialog(onDismiss: () -> Unit) {
         AlertDialog(
             onDismissRequest = onDismiss,
             title = { Text("Driver help") },
             text = {
-                LazyColumn(
-                    modifier = Modifier.heightIn(max = 560.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
+                DialogList(14.dp) {
                     item {
                         HelpSection(
                             "Why would I use another driver?",
@@ -1298,6 +1374,12 @@ class MainActivity : ComponentActivity() {
                         HelpSection(
                             "What if it crashes or looks wrong?",
                             "Switch that game back to the system driver or your last known-good driver, restart the emulator, and clear only that game's shader cache if the emulator provides that option. Then test one different driver. Do not clear the emulator's app data, saves, or global folders.",
+                        )
+                    }
+                    item {
+                        HelpSection(
+                            "How do I update Driver Driver?",
+                            "Open Settings → App updates and tap Check now. Tap the new version to read the GitHub release, download its APK and choose Update. Enable Android alerts here if you want a notification while the app is closed. Driver downloads have their own switch.",
                         )
                     }
                     item {
@@ -1334,10 +1416,8 @@ class MainActivity : ComponentActivity() {
             onDismissRequest = onDismiss,
             title = { Text("Settings") },
             text = {
-                LazyColumn(
-                    modifier = Modifier.heightIn(max = 560.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
+                DialogList(16.dp) {
+                    item { AppUpdateSettings(appUpdates, requestNotifications) }
                     item {
                         Row(
                             Modifier.fillMaxWidth()
@@ -1418,7 +1498,7 @@ class MainActivity : ComponentActivity() {
                                     TextButton(onClick={
                                         rule=option
                                         preferences.rule(source.repo,option)
-                                        if(option=="Notify") requestNotifications()
+                                        if (option == "Notify" && !getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()) requestNotifications()
                                     }) { Text(if(option==rule) "✓ $option" else option) }
                                 }
                             }
@@ -1508,9 +1588,10 @@ class MainActivity : ComponentActivity() {
                 text={Text(entry.asset.name+"\nRemoves the library entry and test history. Any downloaded file stays in your folder.")},
                 confirmButton={TextButton(onClick={
                     forget=null
-                    undo=entry
-                    library.forget(entry.asset.downloadUrl)
-                    uiState=uiState.copy(library=library.all(),message="Entry forgotten. Files left untouched.")
+                    runTask({ library.forget(entry) }) {
+                        undo = entry
+                        uiState = uiState.copy(message = "Entry forgotten. Files left untouched.")
+                    }
                 }) {Text("Forget")}},dismissButton={TextButton(onClick={forget=null}) {Text("Cancel")}})
         }
         remove?.let { entry ->
@@ -1521,7 +1602,7 @@ class MainActivity : ComponentActivity() {
                     io {
                         val uri=requireNotNull(entry.documentUri)
                         val folder = requireNotNull(preferences.destinationUri)
-                        val archive = Uri.parse(uri)
+                        val archive = uri.toUri()
                         check(folder.authority==archive.authority && android.provider.DocumentsContract.getTreeDocumentId(folder)==android.provider.DocumentsContract.getTreeDocumentId(archive)) { "Relink the original folder first" }
                         val references = library.all().filter { it.documentUri==uri }
                         check(references.size==1 && references.single()==entry && !entry.pinned) { "File shared, pinned or changed. Refresh the library." }
@@ -1531,9 +1612,8 @@ class MainActivity : ComponentActivity() {
                         check(doc!=null && doc.isFile && validArchiveName(doc.name.orEmpty(),entry.asset) &&
                             entry.asset.sizeBytes>0 && doc.length()==entry.asset.sizeBytes) { "Archive missing or changed. No file deleted." }
                         check(entry.asset.sha256==null || DriverDownloader(this@MainActivity).verify(doc,entry.asset)) { "Checksum changed. No file deleted." }
-                        check(library.all().filter { it.documentUri==uri }==references && doc.delete()) { "Could not delete this file" }
-                        library.detach(uri)
-                        preferences.downloadedUrls=preferences.downloadedUrls-entry.asset.downloadUrl
+                        library.deleteArchive(entry) { doc.delete() }
+                        preferences.unmarkDownloaded(entry.asset.downloadUrl, folder)
                         "Archive removed"
                     }
                 }) { Text("Delete file") } }, dismissButton={TextButton(onClick={remove=null}) { Text("Cancel") }})
@@ -1553,10 +1633,18 @@ class MainActivity : ComponentActivity() {
         androidx.compose.runtime.DisposableEffect(linked) { onDispose { scan?.cancel() } }
         val issues = checks.filterValues { it != FileCheck.VERIFIED && it != FileCheck.NO_HASH }
         var tools by rememberSaveable { mutableStateOf(false) }
-        val copies=uiState.library.filter { it.documentUri!=null && it.asset.sha256!=null }.groupBy { it.asset.sha256 }
-        val entries = uiState.library.sortedByDescending { it.pinned }.filter {
-            (!problemsOnly || issues.isEmpty() || it.asset.downloadUrl in issues) && (!pinnedOnly || it.pinned) && (!storage || it.documentUri!=null) && (!knownGoodOnly || it.verdict == DriverVerdict.WORKS || it.results.any { result -> result.verdict==DriverVerdict.WORKS }) &&
-                listOf(it.asset.name, it.game, it.emulator, it.notes, it.creator,it.results.joinToString()).any { text -> text.contains(query, true) }
+        val copies = remember(linked) { linked.filter { it.asset.sha256 != null }.groupBy { it.asset.sha256 } }
+        val successes = remember(uiState.library) {
+            uiState.library.associate { it.asset.downloadUrl to it.currentSuccesses() }
+        }
+        val sorted = remember(uiState.library) { uiState.library.sortedByDescending { it.pinned } }
+        val entries = remember(sorted, problemsOnly, issues, pinnedOnly, storage, knownGoodOnly, query) {
+            sorted.filter { entry ->
+                (!problemsOnly || issues.isEmpty() || entry.asset.downloadUrl in issues) &&
+                    (!pinnedOnly || entry.pinned) && (!storage || entry.documentUri != null) &&
+                    (!knownGoodOnly || !successes[entry.asset.downloadUrl].isNullOrEmpty()) &&
+                    entry.matchesSearch(query)
+            }
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item {
@@ -1603,12 +1691,25 @@ class MainActivity : ComponentActivity() {
                 ToggleSetting("Known good only", "Your own tested drivers", knownGoodOnly) { knownGoodOnly = it }
             }
             if (entries.isEmpty()) item {
-                Text("No saved drivers match. Download a driver or choose Save for later in the Drivers tab.", color = Muted)
+                if (uiState.library.isEmpty()) {
+                    Text("Download a driver or choose Save for later in the Drivers tab.", color = Muted)
+                } else {
+                    Text("No saved drivers match the current filters.", color = Muted)
+                    TextButton(onClick = {
+                        pinnedOnly = false
+                        knownGoodOnly = false
+                        storage = false
+                        problemsOnly = false
+                        query = ""
+                    }) { Text("Clear filters") }
+                }
             }
             items(entries, key = { it.asset.downloadUrl }) { entry ->
                 Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val good=entry.results.lastOrNull { it.verdict==DriverVerdict.WORKS && it.game.isNotBlank() && (query.isBlank() || it.game.contains(query,true)) }
+                        val good = successes[entry.asset.downloadUrl]?.firstOrNull {
+                            it.game.isNotBlank() && (query.isBlank() || it.game.contains(query, true))
+                        }
                         if(good!=null) Text("Worked for ${good.game} • ${good.emulator} • ${good.date.take(10)}",color=Accent)
                         Text((if(entry.pinned) "★ " else "")+entry.releaseTitle.ifBlank { entry.asset.name }, color = OnSurface, fontWeight = FontWeight.Bold)
                         if(entry.releaseTitle.isNotBlank() && entry.releaseTitle!=entry.asset.name) Text(entry.asset.name,color=Muted,fontSize=12.sp)
@@ -1617,7 +1718,7 @@ class MainActivity : ComponentActivity() {
                         checks[entry.asset.downloadUrl]?.let { Text(it.label,color=if(entry.asset.downloadUrl in issues) Warning else Accent) }
                         if(storage) {
                             TextButton(onClick={ io {
-                                val doc=androidx.documentfile.provider.DocumentFile.fromSingleUri(this@MainActivity,Uri.parse(entry.documentUri!!))
+                                val doc=androidx.documentfile.provider.DocumentFile.fromSingleUri(this@MainActivity,entry.documentUri!!.toUri())
                                 when {
                                     doc==null || !doc.exists() -> "File unavailable. Relink the folder in Drivers or download again."
                                     entry.asset.sha256==null -> "No published checksum. Download again for a fresh copy."
@@ -1639,7 +1740,7 @@ class MainActivity : ComponentActivity() {
                             TextButton(onClick={saveLibraryEntry(entry.copy(pinned=!entry.pinned))}) { Text(if(entry.pinned) "Unpin" else "Pin") }
                             TextButton(onClick = { editingDriver = entry }) { Text("Log test") }
                             if(entry.documentUri!=null) TextButton(onClick={
-                                runCatching { startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(entry.documentUri),"application/zip").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
+                                runCatching { startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(entry.documentUri.toUri(),"application/zip").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
                                     .onFailure { uiState=uiState.copy(message="No compatible opener. Select the archive inside your emulator.") }
                             }) { Text("Open") }
                             if (entry.documentUri != null) Button(onClick = { shareDriver(entry) }) { Text("Share archive") }
@@ -1824,8 +1925,8 @@ private fun formatStars(value: Int): String = when {
 }
 
 private fun formatBytes(value: Long): String = when {
-    value >= 1024L * 1024 -> String.format("%.1f MB", value / (1024.0 * 1024.0))
-    value >= 1024 -> String.format("%.0f KB", value / 1024.0)
+    value >= 1024L * 1024 -> String.format(java.util.Locale.getDefault(), "%.1f MB", value / (1024.0 * 1024.0))
+    value >= 1024 -> String.format(java.util.Locale.getDefault(), "%.0f KB", value / 1024.0)
     else -> "$value B"
 }
 
