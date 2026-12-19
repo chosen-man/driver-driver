@@ -20,8 +20,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.DateFormat
 import java.util.Date
@@ -65,8 +63,8 @@ internal fun AppUpdateSettings(updates: AppUpdates, requestNotifications: () -> 
     val state by updates.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Text("APP UPDATES", color = colors.primary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SectionTitle("App updates", Icons.Outlined.SystemUpdate)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Driver Driver ${BuildConfig.VERSION_NAME}", color = colors.onSurface, fontWeight = FontWeight.Bold)
@@ -96,19 +94,12 @@ internal fun AppUpdateSettings(updates: AppUpdates, requestNotifications: () -> 
             val checked = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(state.checkedAt))
             Text("Last checked $checked", color = colors.onSurfaceVariant, fontSize = 12.sp)
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Automatic app checks", color = colors.onSurface, fontSize = 14.sp)
-                Text("Checks GitHub about twice a day. You choose when to install.",
-                    color = colors.onSurfaceVariant, fontSize = 12.sp, lineHeight = 16.sp)
-            }
-            Switch(state.automatic, onCheckedChange = updates::setAutomatic,
-                modifier = Modifier.semantics { contentDescription = "Automatic app checks" })
-        }
+        HorizontalDivider(color = Line)
+        CheckRow("Automatic app checks", "Checks GitHub about twice a day. You choose when to install.",
+            state.automatic, updates::setAutomatic)
         if (state.automatic) {
             Text(if (state.notificationsAllowed) "In-app and Android alerts are on." else "You’ll see updates in the app.",
                 color = colors.onSurfaceVariant, fontSize = 12.sp)
         }
-        HorizontalDivider()
     }
 }

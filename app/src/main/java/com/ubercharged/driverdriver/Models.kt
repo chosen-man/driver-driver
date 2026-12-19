@@ -95,14 +95,19 @@ enum class DriverVerdict(val label: String) {
     UNTESTED("Not tested"), WORKS("Known good"), ISSUES("Has issues")
 }
 
-enum class ThemeMode { AUTO, LIGHT, DARK }
+enum class ThemeMode(val label: String) {
+    AUTO("Auto"), LIGHT("Light"), DARK("Dark"), BLACK("Black");
 
-enum class AccentColor(val label: String, val argb: Long) {
-    LIME("Lime", 0xFFA6FF4D),
-    CYAN("Cyan", 0xFF48D9FF),
-    VIOLET("Violet", 0xFFB39DFF),
-    AMBER("Amber", 0xFFFFC04D),
-    CORAL("Coral", 0xFFFF7C70),
+    fun isDark(systemDark: Boolean) = this == DARK || this == BLACK || (this == AUTO && systemDark)
+}
+
+enum class AccentColor(val label: String, val argb: Long, val lightArgb: Long) {
+    LIME("Lime", 0xFFB0F565, 0xFF3B6812),
+    CYAN("Cyan", 0xFF68E2E4, 0xFF006972),
+    BLUE("Blue", 0xFF8AB8FF, 0xFF2456B2),
+    VIOLET("Violet", 0xFFC7AAFF, 0xFF6B40AE),
+    CORAL("Coral", 0xFFFF978B, 0xFFA83235),
+    AMBER("Amber", 0xFFFFC364, 0xFF885000),
 }
 
 data class GitHubDeviceCode(

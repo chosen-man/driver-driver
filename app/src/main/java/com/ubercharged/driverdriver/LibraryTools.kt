@@ -91,3 +91,12 @@ fun validArchiveName(name:String, asset:DriverAsset):Boolean {
     val tail=name.removePrefix("${asset.id}-")
     return tail==base || (tail.substringBefore('-').toIntOrNull()?.let { it>0 }==true && tail.substringAfter('-', "")==base)
 }
+
+internal fun recentlyTestedGames(library: List<SavedDriver>): List<String> =
+    library.asSequence().flatMap { it.results }
+        .filter { it.verdict != DriverVerdict.UNTESTED && it.game.isNotBlank() }
+        .sortedByDescending { runCatching { Instant.parse(it.date) }.getOrNull() }
+        .map { it.game.trim() }
+        .distinctBy { it.lowercase() }
+        .take(5)
+        .toList()

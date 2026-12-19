@@ -20,3 +20,10 @@ The optional theme's portrait and landscape illustrations, `field_jungle.jpg`
 and `field_valley.jpg`, were generated with OpenAI image generation for
 Driver Driver. The illustrations are fan art. Driver Driver is not affiliated
 with the Rambo franchise.
+
+## Space Grotesk
+
+Copyright 2020 The Space Grotesk Project Authors (https://github.com/floriankarsten/space-grotesk).
+
+The app bundles [Space Grotesk](https://github.com/google/fonts/tree/main/ofl/spacegrotesk)
+under the [SIL Open Font License, version 1.1](app/src/main/res/raw/space_grotesk_license.txt).
