@@ -7,6 +7,35 @@ import androidx.core.content.edit
 class AppPreferences(context: Context) {
     private val prefs = context.getSharedPreferences("driver_driver", Context.MODE_PRIVATE)
 
+    // Capture the upgrade decision before device detection writes setup defaults.
+    // An interrupted first launch must still ask, even after the catalog has loaded.
+    fun initialMode(): AppMode? {
+        val stored = prefs.getString(KEY_MODE, null)
+        val mode = AppMode.restore(stored, prefs.contains(KEY_SEEN_CURATED_REPOS) ||
+            prefs.contains(KEY_DESTINATION) || prefs.contains(KEY_ENABLED_REPOS))
+        if (stored == null) prefs.edit { putString(KEY_MODE, mode?.name ?: "CHOOSING") }
+        return mode
+    }
+
+    fun chooseMode(mode: AppMode) = prefs.edit { putString(KEY_MODE, mode.name) }
+
+    val completedTours: Set<String>
+        get() = prefs.getStringSet("completed_tours", null).orEmpty()
+
+    fun finishTour(mode: AppMode) = prefs.edit {
+        putStringSet("completed_tours", completedTours + mode.name)
+        remove("tour_step:$mode")
+        remove("tour_key:$mode")
+    }
+
+    fun tourStep(mode: AppMode) = prefs.getString("tour_step:$mode", null)
+    fun tourKey(mode: AppMode) = prefs.getString("tour_key:$mode", null)
+
+    fun saveTour(mode: AppMode, step: String, key: String?) = prefs.edit {
+        putString("tour_step:$mode", step)
+        putString("tour_key:$mode", key)
+    }
+
     var requestedNotifications: Boolean
         get() = prefs.getBoolean("requested_notifications", false)
         set(value) { prefs.edit { putBoolean("requested_notifications", value) } }
@@ -31,7 +60,7 @@ class AppPreferences(context: Context) {
 
     var enabledRepos: Set<String>
         get() = prefs.getStringSet(KEY_ENABLED_REPOS, null)?.toSet()
-            ?: DriverCatalog.starter.map { it.repo }.toSet()
+            ?: DriverCatalog.defaultRepos(prefs.getStringSet(KEY_SEEN_CURATED_REPOS, null))
         set(value) { prefs.edit { putStringSet(KEY_ENABLED_REPOS, value) } }
 
     var customRepos: Set<String>
@@ -65,6 +94,13 @@ class AppPreferences(context: Context) {
             AccentColor.entries.firstOrNull { it.name == value }
         } ?: AccentColor.LIME
         set(value) { prefs.edit { putString(KEY_ACCENT_COLOR, value.name) } }
+
+    var console: ConsoleTheme
+        get() {
+            val stored = prefs.getString("console_theme", null)
+            return ConsoleTheme.entries.firstOrNull { it.name == stored } ?: ConsoleTheme.CLASSIC
+        }
+        set(value) { prefs.edit { putString("console_theme", value.name) } }
 
     var ramboMode: Boolean
         get() = prefs.getBoolean(KEY_RAMBO_MODE, false)
@@ -144,6 +180,7 @@ class AppPreferences(context: Context) {
 
     companion object {
         private val downloadLock = Any()
+        private const val KEY_MODE = "app_mode"
         private const val KEY_DESTINATION = "destination_uri"
         private const val KEY_DESTINATION_NAME = "destination_name"
         private const val KEY_AUTO_UPDATE = "auto_update"

@@ -23,6 +23,7 @@ object DeviceAdvisor {
             }
         val label = when {
             adreno != null -> "Adreno $adreno"
+            !renderer.isNullOrBlank() -> renderer
             soc?.isNotBlank() == true -> soc
             else -> Build.MODEL
         }
@@ -38,6 +39,7 @@ object DeviceAdvisor {
     private val unified = Regex("""(?i)(?<![a-z])(?:unified|axxx)(?![a-z])""")
     private val experiment = Regex("""(?i)(?<![a-z])(?:exp|experimental|test|testing|alpha|beta|nightly|oneui)(?![a-z])""")
     private val otherPlatform = Regex("""(?i)(?:^|[^a-z])(linux|wayland|glibc|windows|win32|macos|x86_64)(?:[^a-z]|$)""")
+    private val droidDeckEmulator = Regex("""DD-Turnip-Emu-v\d+\.\d+\.\d+\.zip""", RegexOption.IGNORE_CASE)
 
     enum class Match(val label: String, val filter: String) {
         EXACT("Exact GPU model", "Exact GPU"),
@@ -54,10 +56,18 @@ object DeviceAdvisor {
     fun advice(release: DriverRelease, asset: DriverAsset, profile: DeviceProfile): Advice {
         val name = asset.name
         val title = "${release.title} ${release.tag}"
+        // The standard DroidDeck ZIP contains nested Android and Linux drivers.
+        // Only the separate Emu archive has an AdrenoTools manifest at the root.
+        if (release.sourceRepo.equals(DriverCatalog.DROID, true)) {
+            return if (droidDeckEmulator.matches(name)) {
+                Advice(Match.UNKNOWN, "Android emulator package. Check GPU and Android version support before use.")
+            } else Advice(Match.OTHER, "This is not a standalone DroidDeck emulator package.")
+        }
         if (otherPlatform.containsMatchIn(name) || (otherPlatform.containsMatchIn(title) &&
                 !name.contains("android", true) && !title.contains("android", true))) {
             return Advice(Match.OTHER, "This package targets another platform.")
         }
+        if (DriverCatalog.isManual(release.sourceRepo)) return reviewSpecialist(release, name, profile)
         val generation = profile.adrenoGeneration
             ?: return Advice(Match.UNKNOWN, "An Adreno GPU wasn’t detected. Check your hardware before using Turnip.")
         val gpu = profile.label.removePrefix("Adreno ").toIntOrNull()
@@ -116,6 +126,55 @@ object DeviceAdvisor {
             isTest -> Advice(Match.EXPERIMENTAL, "This variant needs manual review. GPU support is unclear.")
             mixed -> Advice(Match.UNKNOWN, "This release has several files. This filename doesn’t specify a GPU.")
             else -> Advice(Match.UNKNOWN, "No matching Adreno model or family is listed. Read the creator’s notes.")
+        }
+    }
+
+    // Only surface the known Android packaging patterns. Neither a tag nor a filename
+    // can promote these specialised builds into the unattended download path.
+    private val turnipZ = Regex("""Turnip-?Z-v?\d+\.\d+\.\d+(?:-Mesa-[\d.]+)?\.zip""", RegexOption.IGNORE_CASE)
+    private val apex = Regex("""Balemuni_Apex_(?:v\d+_)?(Ultimate_SD8Gen2|Universal(?:_AllAdreno)?)\.zip""", RegexOption.IGNORE_CASE)
+    private val peanuts = Regex("""Turnip(?:-Peanuts)?[-_](A6xx[-_]A7xx|A8xx)[-_][A-Za-z0-9._-]+\.zip""", RegexOption.IGNORE_CASE)
+    private fun reviewSpecialist(release: DriverRelease, name: String, profile: DeviceProfile): Advice {
+        val other = Advice(Match.OTHER, "Not a recognised Android driver package.")
+        val mismatch = Advice(Match.MISMATCH, "This build does not target ${profile.label}.")
+        val gen = profile.adrenoGeneration
+        val gpu = profile.label.removePrefix("Adreno ").toIntOrNull()
+        fun review(reason: String) = Advice(Match.EXPERIMENTAL, reason)
+        return when {
+            release.sourceRepo.equals(DriverCatalog.TURNIP_Z, true) -> {
+                val legacy = name.equals("Turnip-Z-v1.2-Final-Mesa-26.3.0.zip", true) ||
+                    name.equals("Turnip-SD865-26.3.0-Z.zip", true)
+                val early = legacy || release.tag.lowercase() in setOf("v0.1.0", "v0.2.0", "v0.3.0", "v0.4.0")
+                when {
+                    !legacy && !turnipZ.matches(name) -> other
+                    gen != null && gen !in 6..7 -> mismatch
+                    gpu != null && gpu != 650 && gpu != 740 -> mismatch
+                    early && gen == 7 -> mismatch
+                    early -> review("This early TurnipZ build targets Adreno 650 only.")
+                    else -> review("TurnipZ targets Adreno 650. Initial 740 support arrived in v0.5.0. Check the release notes.")
+                }
+            }
+            release.sourceRepo.equals(DriverCatalog.APEX, true) -> {
+                if (name.equals("Balemuni.s_turnip_mesa26.1.6.zip", true))
+                    return review("Older Balemuni build. Check the release notes for your GPU and Android version.")
+                val variant = apex.matchEntire(name)?.groupValues?.get(1) ?: return other
+                val ultimate = variant.startsWith("Ultimate", true)
+                when {
+                    ultimate && ((gpu != null && gpu != 740) || (gen != null && gen != 7)) -> mismatch
+                    ultimate -> review("Ultimate targets Snapdragon 8 Gen 2 and Adreno 740. Apex v2 requires Android 13 or newer.")
+                    else -> review("Check the Universal release notes for your GPU. Apex v2 requires Android 13 or newer.")
+                }
+            }
+            release.sourceRepo.equals(DriverCatalog.PEANUTS, true) -> {
+                val variant = peanuts.matchEntire(name)?.groupValues?.get(1) ?: return other
+                val eight = variant.equals("A8xx", true)
+                when {
+                    gen != null && (if (eight) gen != 8 else gen !in 6..7) -> mismatch
+                    eight -> review("Peanuts Native for Adreno 8xx. P1-Fix requires Android 14 or newer.")
+                    else -> review("Peanuts Native for Adreno 6xx and 7xx. P1-Fix requires Android 12 or newer.")
+                }
+            }
+            else -> other
         }
     }
 

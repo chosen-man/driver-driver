@@ -29,11 +29,18 @@ class EmuReadyClient {
     fun reports(gameId: String, page:Int = 1): Page {
         val data = get("listings.get", JSONObject().put("gameIds", JSONArray().put(gameId)).put("page",page).put("limit",50))
         val meta = data.getJSONObject("pagination")
-        return Page(objects(data.getJSONArray("listings")).filter { it.optString("status") == "APPROVED" }.map(::parseReport).distinctBy { it.id },
-            meta.getInt("total"),meta.optBoolean("hasNextPage"))
+        val approved = objects(data.getJSONArray("listings")).filter { it.optString("status") == "APPROVED" }
+        return Page(readReports(approved, ::chipCatalog).distinctBy { it.id },
+            meta.getInt("total"), meta.optBoolean("hasNextPage"))
     }
 
-    fun detail(id: String): CommunityReport = parseReport(get("listings.byId", JSONObject().put("id", id)))
+    fun detail(id: String): CommunityReport {
+        val listing = get("listings.byId", JSONObject().put("id", id))
+        return readReports(listOf(listing), ::chipCatalog).single()
+    }
+
+    // One shared public lookup, cached like the report pages. No device identifier is sent.
+    private fun chipCatalog() = get("socs.get", JSONObject().put("limit", 500))
 
     private fun get(route: String, input: JSONObject): JSONObject {
         val key = route + input.toString()
@@ -60,6 +67,25 @@ class EmuReadyClient {
         private val cache = linkedMapOf<String, Pair<Long, String>>()
         private fun objects(array: JSONArray?): List<JSONObject> = if (array == null) emptyList() else (0 until array.length()).map { array.getJSONObject(it) }
         private fun JSONObject.text(key: String) = optString(key).takeUnless { it == "null" }.orEmpty()
+        // EmuReady may omit gpuModel from a listing even when its SoC has a known GPU.
+        // Match only an exact catalog ID. A failed lookup must not hide the game reports.
+        internal fun readReports(listings: List<JSONObject>, catalog: () -> JSONObject): List<CommunityReport> {
+            val rows = listings.map(::parseReport)
+            val ids = listings.map { it.optJSONObject("device")?.optJSONObject("soc")?.text("id").orEmpty() }
+            if (rows.indices.none { rows[it].gpu.isBlank() && ids[it].isNotBlank() }) return rows
+            val models = try {
+                objects(catalog().optJSONArray("socs")).filter { it.text("id").isNotBlank() }
+                    .associate { it.text("id") to it.text("gpuModel").trim() }
+            } catch (cancelled: java.util.concurrent.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                return rows
+            }
+            return rows.mapIndexed { index, row ->
+                if (row.gpu.isNotBlank()) row else row.copy(gpu = models[ids[index]].orEmpty())
+            }
+        }
+
         fun parseReport(json: JSONObject): CommunityReport {
             val device = json.optJSONObject("device") ?: JSONObject()
             val fields = objects(json.optJSONArray("customFieldValues")).associate {

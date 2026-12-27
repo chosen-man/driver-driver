@@ -45,10 +45,21 @@ private val destinations = listOf(
 )
 
 @Composable
+private fun BrandMark(modifier: Modifier, label: String? = null) {
+    val style = LocalConsole.current
+    when {
+        LocalFieldMode.current -> FieldPatch()
+        style == ConsoleTheme.CLASSIC -> Icon(painterResource(R.drawable.driver_mark), label, modifier, tint = Accent)
+        else -> Box(modifier.clip(MaterialTheme.shapes.small).semantics {
+            if (label != null) contentDescription = label
+        }) { ConsoleArt(style, badge = true) }
+    }
+}
+
+@Composable
 internal fun Brand(modifier: Modifier = Modifier, compact: Boolean = false) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        if (LocalFieldMode.current) FieldPatch()
-        else Icon(painterResource(R.drawable.driver_mark), null, tint = Accent, modifier = Modifier.size(if (compact) 36.dp else 43.dp))
+        BrandMark(Modifier.size(if (compact) 36.dp else 43.dp))
         Spacer(Modifier.width(if (compact) 6.dp else 9.dp))
         Text(buildAnnotatedString {
             append("Driver")
@@ -59,9 +70,26 @@ internal fun Brand(modifier: Modifier = Modifier, compact: Boolean = false) {
 }
 
 @Composable
+internal fun AdaptiveBrand(modifier: Modifier) {
+    BoxWithConstraints(modifier) {
+        val scale = LocalDensity.current.fontScale
+        if (maxWidth >= 62.dp + 132.dp * scale) Brand()
+        else if (maxWidth >= 52.dp + 102.dp * scale) Brand(compact = true)
+        else BrandMark(Modifier.size(44.dp), "Driver Driver")
+    }
+}
+
+@Composable
+internal fun CoffeeButton(open: () -> Unit) {
+    IconButton(onClick = open) {
+        Icon(Icons.Outlined.Coffee, "Buy me a coffee, optional tips", tint = Muted, modifier = Modifier.size(21.dp))
+    }
+}
+
+@Composable
 internal fun DriverHeader(
     selected: String, inline: Boolean, select: (String) -> Unit,
-    star: () -> Unit, coffee: () -> Unit, help: () -> Unit, settings: () -> Unit,
+    star: () -> Unit, coffee: () -> Unit, help: () -> Unit, settings: () -> Unit, guideTab: String? = null,
 ) {
     Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
         if (inline) {
@@ -72,7 +100,7 @@ internal fun DriverHeader(
                     val active = title == selected
                     val tint by animateColorAsState(if (active) Accent else Muted, tween(170), label = "Tab text")
                     val fill by animateColorAsState(if (active) AccentDim else Color.Transparent, tween(170), label = "Selected tab")
-                    Box(Modifier.heightIn(min = 48.dp).clip(MaterialTheme.shapes.medium)
+                    Box(Modifier.heightIn(min = 48.dp).guideTarget(title == guideTab).clip(MaterialTheme.shapes.medium)
                         .selectable(active, role = Role.Tab, onClick = { select(title) }), contentAlignment = Alignment.Center) {
                         Row(Modifier.background(fill, MaterialTheme.shapes.small).padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -84,28 +112,22 @@ internal fun DriverHeader(
             }
             Spacer(Modifier.weight(1f))
         } else {
-            BoxWithConstraints(Modifier.weight(1f)) {
-                val scale = LocalDensity.current.fontScale
-                if (maxWidth >= 62.dp + 132.dp * scale) Brand()
-                else if (maxWidth >= 52.dp + 102.dp * scale) Brand(compact = true)
-                else if (LocalFieldMode.current) FieldPatch()
-                else Icon(painterResource(R.drawable.driver_mark), "Driver Driver", Modifier.size(44.dp), tint = Accent)
-            }
+            AdaptiveBrand(Modifier.weight(1f))
         }
         IconButton(onClick = star) {
             Icon(Icons.Outlined.StarOutline, "Star Driver Driver on GitHub", tint = Accent, modifier = Modifier.size(23.dp))
         }
-        IconButton(onClick = coffee) { Icon(Icons.Outlined.Coffee, "Buy me a coffee", tint = Muted, modifier = Modifier.size(21.dp)) }
+        CoffeeButton(coffee)
         IconButton(onClick = help) { Icon(Icons.AutoMirrored.Outlined.HelpOutline, "Help", tint = Muted, modifier = Modifier.size(22.dp)) }
         IconButton(onClick = settings) { Icon(Icons.Outlined.Settings, "Settings", tint = OnSurface, modifier = Modifier.size(22.dp)) }
     }
 }
 
 @Composable
-internal fun CompactDestinations(selected: String, select: (String) -> Unit) {
+internal fun CompactDestinations(selected: String, select: (String) -> Unit, guideTab: String? = null) {
     NavigationBar(containerColor = Panel, tonalElevation = 0.dp, windowInsets = WindowInsets(0)) {
         destinations.forEach { (title, icon) ->
-            NavigationBarItem(selected = selected == title, onClick = { select(title) },
+            NavigationBarItem(selected = selected == title, onClick = { select(title) }, modifier = Modifier.guideTarget(title == guideTab),
                 icon = { Icon(icon, null) }, label = { Text(title, style = type.labelMedium) },
                 colors = NavigationBarItemDefaults.colors(selectedIconColor = Accent, selectedTextColor = Accent,
                     indicatorColor = AccentDim, unselectedIconColor = Muted, unselectedTextColor = Muted))
@@ -141,10 +163,10 @@ internal fun SearchField(
 @Composable
 internal fun ToolButton(
     label: String, icon: ImageVector, selected: Boolean = false, enabled: Boolean = true,
-    action: () -> Unit,
+    guided: Boolean = false, action: () -> Unit,
 ) {
     val color = when { !enabled -> Muted.copy(.55f); selected -> Accent; else -> OnSurface }
-    TextButton(onClick = action, enabled = enabled, shape = MaterialTheme.shapes.small,
+    TextButton(onClick = action, enabled = enabled, shape = MaterialTheme.shapes.small, modifier = Modifier.guideTarget(guided),
         colors = ButtonDefaults.textButtonColors(contentColor = color,
             containerColor = if (selected) AccentDim else Color.Transparent),
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 9.dp)) {

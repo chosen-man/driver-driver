@@ -4,6 +4,13 @@
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Offer shortcuts only for the emulators in the install guide. -->
+    <queries>
+        <package android:name="dev.eden.eden_emulator" />
+        <package android:name="org.dolphinemu.dolphinemu" />
+        <package android:name="org.azahar_emu.azahar" />
+        <package android:name="org.vita3k.emulator" />
+    </queries>
     <application
         android:name=".DriverDriverApp"
         android:allowBackup="false"

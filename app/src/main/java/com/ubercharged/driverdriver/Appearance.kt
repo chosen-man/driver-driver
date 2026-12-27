@@ -111,11 +111,12 @@ private fun PageLink(option: SettingsPage, selected: Boolean, modifier: Modifier
 internal fun AppearanceOptions(
     mode: ThemeMode, accent: AccentColor, field: Boolean,
     setMode: (ThemeMode) -> Unit, setAccent: (AccentColor) -> Unit, setField: (Boolean) -> Unit,
+    console: ConsoleTheme, setConsole: (ConsoleTheme) -> Unit,
 ) {
     val systemDark = isSystemInDarkTheme()
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Theme", Modifier.weight(1f), style = type.titleMedium, color = OnSurface)
+            Text("Display", Modifier.weight(1f), style = type.titleMedium, color = OnSurface)
             Text(if (field) "Rambo Mode" else if (mode == ThemeMode.AUTO) "Follows device" else mode.label,
                 style = type.bodySmall, color = Muted)
         }
@@ -126,7 +127,7 @@ internal fun AppearanceOptions(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         modes.forEach { option ->
                             val selected = !field && option == mode
-                            val sample = remember(option, accent, systemDark) { driverScheme(option, accent, systemDark, false) }
+                            val sample = remember(option, accent, systemDark, console) { driverScheme(option, accent, systemDark, false, console) }
                             Column(Modifier.weight(1f).clip(MaterialTheme.shapes.medium)
                                 .selectable(selected, role = Role.RadioButton, onClick = {
                                     if (field) setField(false)
@@ -159,8 +160,16 @@ internal fun AppearanceOptions(
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Highlight color", Modifier.weight(1f), style = type.titleMedium, color = OnSurface)
-            Text(accent.label, color = if (field) Muted else Accent, style = type.labelLarge)
+            Text("Theme", Modifier.weight(1f), style = type.titleMedium, color = OnSurface)
+            Text(if (field) "Rambo Mode" else console.label, color = Accent, style = type.labelLarge)
+        }
+        ConsoleChoices(if (field) null else console) { style ->
+            if (field) setField(false)
+            setConsole(style)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Classic accent", Modifier.weight(1f), style = type.titleMedium, color = OnSurface)
+            if (console == ConsoleTheme.CLASSIC && !field) Text(accent.label, color = Accent, style = type.labelLarge)
         }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val columns = if (maxWidth < 288.dp) 3 else 6
@@ -168,11 +177,12 @@ internal fun AppearanceOptions(
                 AccentColor.entries.chunked(columns).forEach { colors ->
                     Row(Modifier.widthIn(max = 346.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         colors.forEach { choice ->
-                            val selected = choice == accent && !field
+                            val selected = choice == accent && !field && console == ConsoleTheme.CLASSIC
                             val fill = Color(if (mode.isDark(systemDark)) choice.argb else choice.lightArgb)
                             Box(Modifier.size(48.dp).clip(CircleShape)
                                 .selectable(selected, role = Role.RadioButton, onClick = {
                                     if (field) setField(false)
+                                    if (console != ConsoleTheme.CLASSIC) setConsole(ConsoleTheme.CLASSIC)
                                     setAccent(choice)
                                 }).semantics { contentDescription = choice.label }, contentAlignment = Alignment.Center) {
                                 Box(Modifier.size(40.dp).then(if (selected) Modifier.border(2.dp, fill, CircleShape) else Modifier)

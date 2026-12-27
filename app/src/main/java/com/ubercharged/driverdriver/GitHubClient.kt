@@ -6,8 +6,10 @@ import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.Instant
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class GitHubClient(private val accessToken: String? = null, context: android.content.Context? = null) {
     private val cache = context?.applicationContext?.getSharedPreferences("catalog_cache", android.content.Context.MODE_PRIVATE)
@@ -26,6 +28,18 @@ class GitHubClient(private val accessToken: String? = null, context: android.con
     fun loadSavedCatalog(sources: List<DriverSource>): CatalogSnapshot {
         cachedOnly = true
         return try { loadCatalog(sources) } finally { cachedOnly = false }
+    }
+
+    // Only used on launch. Manual refresh, sign-in changes and workers always go online.
+    internal fun canReuseSavedCatalog(
+        saved: CatalogSnapshot,
+        lastCatalogCheck: String?,
+        now: Long = System.currentTimeMillis(),
+    ): Boolean {
+        if (depth != 1 || saved.releases.isEmpty() || saved.failures.isNotEmpty()) return false
+        val checked = lastCatalogCheck?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
+            ?: return false
+        return isRecent(checked, now)
     }
 
     fun loadCatalog(sources: List<DriverSource>): CatalogSnapshot {
@@ -66,8 +80,11 @@ class GitHubClient(private val accessToken: String? = null, context: android.con
             val repoUrl="https://api.github.com/repos/${source.repo}"
             val body=cache?.getString("body:$repoUrl",null)
             val repoResponse = if (!loadMetadata) Response("{}", null)
-                else if(body!=null && System.currentTimeMillis()-cache.getLong("time:$repoUrl",0) in 0L until 86400000L) Response(body,null)
-                else runCatching { get(repoUrl, staleResponses) }.getOrElse { Response("{}",null) }
+                else if(body!=null && System.currentTimeMillis()-cache.getLong("time:$repoUrl",0) in 0L until METADATA_TTL) Response(body,null)
+                else runCatching { get(repoUrl, staleResponses) }.getOrElse {
+                    if (cachedOnly) staleResponses += "Missing creator information"
+                    Response("{}",null)
+                }
             remaining = repoResponse.rateLimitRemaining ?: remaining
             val repoJson = JSONObject(repoResponse.body)
             val actualName = repoJson.optJSONObject("owner")?.optString("login")
@@ -88,7 +105,10 @@ class GitHubClient(private val accessToken: String? = null, context: android.con
                 try {
                     val stable=get("https://api.github.com/repos/${source.repo}/releases/latest",staleResponses)
                     releases += parseReleases(hydrated, JSONArray().put(JSONObject(stable.body)))
-                } catch (e:Exception) { if (!cachedOnly && e.message?.startsWith("Repository or release") != true) throw e }
+                } catch (e: Exception) {
+                    if (cachedOnly) staleResponses += "Stable release not cached"
+                    else if (e.message?.startsWith("Repository or release") != true) throw e
+                }
             }
             if (staleResponses.isNotEmpty()) {
                 failure = "Showing saved releases: ${staleResponses.first()}"
@@ -154,12 +174,12 @@ class GitHubClient(private val accessToken: String? = null, context: android.con
                     sourceRepo = source.repo,
                     sourceName = source.displayName,
                     tag = item.optString("tag_name"),
-                    title = item.optString("name").ifBlank { item.optString("tag_name") },
+                    title = item.optString("name").takeUnless { item.isNull("name") }.orEmpty().ifBlank { item.optString("tag_name") },
                     publishedAt = item.optString("published_at"),
                     htmlUrl = item.optString("html_url"),
                     prerelease = item.optBoolean("prerelease"),
                     assets = assets,
-                    notes = item.optString("body").take(24000),
+                    notes = if (item.isNull("body")) "" else item.optString("body").take(24000),
                 )
             )
         }
@@ -187,7 +207,15 @@ class GitHubClient(private val accessToken: String? = null, context: android.con
 
     private fun get(url: String, staleResponses: MutableList<String> = mutableListOf()): Response {
         val store = cache?.takeIf { cacheable(url) }
-        if (cachedOnly) return Response(store?.getString("body:$url", null) ?: error("Not cached"), null)
+        if (cachedOnly) {
+            val saved = store?.getString("body:$url", null) ?: error("Not cached")
+            // A recent successful check can belong to a different set of creators.
+            // Still render older rows immediately, but fetch fresh data before settling.
+            if (!isRecent(store.getLong("time:$url", 0), System.currentTimeMillis())) {
+                staleResponses += "Refresh needed"
+            }
+            return Response(saved, null)
+        }
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 15_000
@@ -238,6 +266,12 @@ class GitHubClient(private val accessToken: String? = null, context: android.con
     }
 
     companion object {
+        private val METADATA_TTL = TimeUnit.DAYS.toMillis(1)
+        private val STARTUP_TTL = TimeUnit.MINUTES.toMillis(5)
+
+        private fun isRecent(timestamp: Long, now: Long) =
+            timestamp > 0 && now - timestamp in 0L until STARTUP_TTL
+
         internal fun obsoleteHistoryKey(key: String) =
             key.substringBefore(':') in setOf("time", "etag", "body") &&
                 key.substringAfter(':').startsWith("https://api.github.com/repos/") &&

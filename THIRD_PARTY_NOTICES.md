@@ -27,3 +27,10 @@ Copyright 2020 The Space Grotesk Project Authors (https://github.com/floriankars
 
 The app bundles [Space Grotesk](https://github.com/google/fonts/tree/main/ofl/spacegrotesk)
 under the [SIL Open Font License, version 1.1](app/src/main/res/raw/space_grotesk_license.txt).
+
+## ZXing Core
+
+Driver Driver uses [ZXing Core 3.5.4](https://github.com/zxing/zxing/tree/zxing-3.5.4/core)
+by the ZXing authors to generate the LinkedIn and tip QR codes on the device.
+The [Apache License 2.0 and upstream notices](app/src/main/resources/META-INF/zxing-license.txt)
+are also included in the APK.

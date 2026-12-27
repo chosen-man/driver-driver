@@ -41,6 +41,17 @@ data class CatalogSnapshot(
     val failures: Map<String, String> = emptyMap(),
 )
 
+enum class AppMode(val label: String) {
+    SIMPLE("Simple"), ADVANCED("Advanced");
+
+    fun showTour(completed: Set<String>, replay: Boolean = false) = replay || name !in completed
+
+    companion object {
+        fun restore(value: String?, existingInstall: Boolean): AppMode? =
+            if (value == null && existingInstall) ADVANCED else entries.find { it.name == value }
+    }
+}
+
 enum class LoadingState { IDLE, LOADING, READY, ERROR }
 
 data class DriverUiState(
@@ -62,6 +73,7 @@ data class DriverUiState(
     val themeMode: ThemeMode = ThemeMode.AUTO,
     val accentColor: AccentColor = AccentColor.LIME,
     val ramboMode: Boolean = false,
+    val console: ConsoleTheme = ConsoleTheme.CLASSIC,
     val stableOnly: Boolean = true,
     val wifiOnly: Boolean = true,
     val library: List<SavedDriver> = emptyList(),

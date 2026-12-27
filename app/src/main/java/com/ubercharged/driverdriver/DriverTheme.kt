@@ -64,32 +64,39 @@ private val fieldShapes = Shapes(
     large = CutCornerShape(10.dp), extraLarge = CutCornerShape(14.dp)
 )
 
-internal fun driverScheme(mode: ThemeMode, accent: AccentColor, systemDark: Boolean, field: Boolean): ColorScheme {
+internal fun driverScheme(
+    mode: ThemeMode, accent: AccentColor, systemDark: Boolean, field: Boolean,
+    console: ConsoleTheme = ConsoleTheme.CLASSIC,
+): ColorScheme {
     val dark = field || mode.isDark(systemDark)
     val black = mode == ThemeMode.BLACK && !field
     fun tone(day: Long, night: Long, jungle: Long) = Color(if (field) jungle else if (dark) night else day)
-    val key = tone(accent.lightArgb, accent.argb, 0xFFFFC576)
-    val base = if (black) Color.Black else tone(0xFFF1F3F6, 0xFF0B0E12, 0xFF0D100A)
-    val sheet = if (black) Color(0xFF0D0E10) else tone(0xFFFFFFFF, 0xFF161A21, 0xFF191D15)
-    val raised = if (black) Color(0xFF191B1D) else tone(0xFFE7ECF1, 0xFF222831, 0xFF2C3024)
-    val text = tone(0xFF151C25, 0xFFF4F6F9, 0xFFFFF2D9)
-    val sub = tone(0xFF515E6E, 0xFFAEB9C9, 0xFFD6CEB4)
+    val palette = if (field) null else console.palette(dark)
+    val key = palette?.key ?: tone(accent.lightArgb, accent.argb, 0xFFFFC576)
+    val second = palette?.secondary ?: key
+    val base = if (black) Color.Black else palette?.background ?: tone(0xFFF1F3F6, 0xFF0B0E12, 0xFF0D100A)
+    val sheet = if (black) Color(0xFF0D0E10) else palette?.surface ?: tone(0xFFFFFFFF, 0xFF161A21, 0xFF191D15)
+    val raised = if (black) Color(0xFF191B1D) else palette?.raised ?: tone(0xFFE7ECF1, 0xFF222831, 0xFF2C3024)
+    val text = palette?.text ?: tone(0xFF151C25, 0xFFF4F6F9, 0xFFFFF2D9)
+    val sub = palette?.muted ?: tone(0xFF515E6E, 0xFFAEB9C9, 0xFFD6CEB4)
     val warning = tone(0xFF8C4900, 0xFFFFBB72, 0xFFFF987C)
     val onKey = if (dark) Color(0xFF10160E) else Color.White
-    val keySurface = lerp(sheet, key, if (dark) .13f else .095f)
+    val tint = if (dark) .13f else .095f
+    val keySurface = lerp(sheet, key, tint)
     val outline = tone(0xFF788494, 0xFF758397, 0xFF9E9679)
-    val divider = tone(0xFFD7DEE6, 0xFF303844, 0xFF4D513D)
+    val divider = if (palette != null) lerp(sheet, sub, .24f) else tone(0xFFD7DEE6, 0xFF303844, 0xFF4D513D)
     val scheme = if (dark) darkColorScheme() else lightColorScheme()
     return scheme.copy(
         primary = key, onPrimary = onKey, primaryContainer = keySurface, onPrimaryContainer = key,
-        secondary = key, onSecondary = onKey, secondaryContainer = keySurface, onSecondaryContainer = key,
+        secondary = second, onSecondary = onKey, secondaryContainer = lerp(sheet, second, tint), onSecondaryContainer = second,
         tertiary = warning, onTertiary = onKey, tertiaryContainer = lerp(sheet, warning, .12f), onTertiaryContainer = warning,
         background = base, onBackground = text, surface = sheet, onSurface = text,
         surfaceVariant = raised, onSurfaceVariant = sub, outline = outline, outlineVariant = divider,
         surfaceTint = Color.Transparent, surfaceContainerLowest = base, surfaceContainerLow = sheet,
         surfaceContainer = sheet, surfaceContainerHigh = raised, surfaceContainerHighest = raised,
         surfaceDim = base, surfaceBright = raised, inverseSurface = text, inverseOnSurface = sheet,
-        inversePrimary = if (dark) Color(accent.lightArgb) else Color(accent.argb),
+        inversePrimary = (if (field) null else console.palette(!dark))?.key
+            ?: if (dark) Color(accent.lightArgb) else Color(accent.argb),
         error = tone(0xFFAB2334, 0xFFFF9C9F, 0xFFFF9B81),
     )
 }
@@ -99,11 +106,13 @@ internal fun ComponentActivity.DriverDriverTheme(
     themeMode: ThemeMode,
     accentChoice: AccentColor,
     ramboMode: Boolean,
+    console: ConsoleTheme,
     content: @Composable () -> Unit,
 ) {
     val system = isSystemInDarkTheme()
-    val scheme = remember(themeMode, accentChoice, system, ramboMode) {
-        driverScheme(themeMode, accentChoice, system, ramboMode)
+    val active = if (ramboMode) ConsoleTheme.CLASSIC else console
+    val scheme = remember(themeMode, accentChoice, system, ramboMode, active) {
+        driverScheme(themeMode, accentChoice, system, ramboMode, active)
     }
     val dark = ramboMode || themeMode.isDark(system)
     val view = LocalView.current
@@ -113,7 +122,8 @@ internal fun ComponentActivity.DriverDriverTheme(
         enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
         onDispose { }
     }
-    CompositionLocalProvider(LocalFieldMode provides ramboMode) {
-        MaterialTheme(colorScheme = scheme, typography = driverType, shapes = if (ramboMode) fieldShapes else shapes, content = content)
+    CompositionLocalProvider(LocalFieldMode provides ramboMode, LocalConsole provides active) {
+        val corners = remember(ramboMode, active) { if (ramboMode) fieldShapes else active.corners ?: shapes }
+        MaterialTheme(colorScheme = scheme, typography = driverType, shapes = corners, content = content)
     }
 }
