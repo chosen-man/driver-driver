@@ -62,4 +62,26 @@ class DriverCatalogTest {
             DeviceAdvisor.withOverride(DeviceProfile("Unknown", null), 5),
         )
     }
+
+    @Test fun documentNamesCannotContainControlCharactersOrPathMarkers() {
+        for (bad in listOf("..", ".", " ", "driver\nname.zip", "file\u202Eexe.zip", "image\u0000.zip")) {
+            val clean = DriverCatalog.safeFileName(bad)
+            assertFalse(clean.isBlank() || clean == "." || clean == "..")
+            assertFalse(clean.any { it.isISOControl() || it == '\u202E' })
+        }
+    }
+
+    @Test fun multiBytePackageNamesFitEvenOnRepeatDownloads() {
+        val name = "测试".repeat(70) + "🚀".repeat(9) + ".adpkg.zip"
+        val file = DriverAsset(Long.MAX_VALUE, name, "", 23, 1)
+        var attempts = 0
+        val saved = availableArchiveName(file) { ++attempts <= 3 }
+        assertTrue(saved.endsWith(".adpkg.zip"))
+        assertFalse(saved.contains('�'))
+        assertTrue(saved.toByteArray().size <= 255)
+        assertEquals(saved, String(saved.toByteArray()))
+        assertTrue(validArchiveName(saved, file))
+        assertTrue(validArchiveName(name, file))
+        assertFalse(validArchiveName(saved + ".bin", file))
+    }
 }

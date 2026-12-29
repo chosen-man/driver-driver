@@ -26,7 +26,7 @@ class CatalogStartupTest {
 
     @Test fun aRecentCheckCannotHideIncompleteResultsOrSkipHistory() {
         assertFalse(reuse(saved.copy(releases = emptyList())))
-        assertFalse(reuse(saved.copy(failures = mapOf(source.repo to "Saved data is out of date"))))
+        assertFalse(reuse(saved.copy(failures = mapOf(source.repo to Problem(msg(R.string.needs_refresh))))))
         client.depth = 2
         assertFalse(reuse())
     }

@@ -1,18 +1,32 @@
 # Driver Driver
 
-Find and download Turnip and Adreno GPU drivers for Android emulators on phones, tablets, handhelds and consoles. Follow your favourite creators on GitHub and remember which driver worked for each game.
+Find GPU drivers for Android emulators, follow releases from creators on GitHub and record which version worked for each game. Use Driver Driver on a phone, tablet, handheld, console or Android TV. Your emulator needs to support importing a custom driver, and the file needs to match your GPU.
 
 **[Download the latest APK](https://github.com/chosen-man/driver-driver/releases/latest)** · [First download](#first-download) · [Use it in an emulator](#use-it) · [Change the theme](#appearance) · [Fix a problem](#trouble) · [All releases](https://github.com/chosen-man/driver-driver/releases)
 
 **Quick start** · [English](docs/start/en.md) · [Español](docs/start/es.md) · [Português (Brasil)](docs/start/pt-BR.md) · [Français](docs/start/fr.md) · [Deutsch](docs/start/de.md) · [Italiano](docs/start/it.md) · [日本語](docs/start/ja.md) · [简体中文](docs/start/zh-Hans.md) · [한국어](docs/start/ko.md) · [Bahasa Indonesia](docs/start/id.md) · [Русский](docs/start/ru.md)
 
-![Advanced mode on a Retroid Pocket 6 showing driver search, Creators, Filters and release details.](docs/screenshots/guide/home.png)
+> **New in [0.9.4](https://github.com/chosen-man/driver-driver/releases/tag/v0.9.4)** · Pick from 11 languages, filter releases by GPU and save directly to Downloads on Android 10 or later. Tap the globe at first launch or go to **Settings → Appearance → Language**.
+
+![The Advanced catalog with the GPU, Android version, creators and driver releases on one screen.](docs/screenshots/guide/home.png)
+
+<details>
+<summary>What changed in 0.9.4?</summary>
+
+- **Language** follows Android by default. Tap the globe on first launch or use **Settings → Appearance → Language**. You can always select **Use device language** again. GitHub release notes, filenames, creator names and players’ reports stay as published.
+- **Device information** shows the GPU and Android version. Tap the info icon for details. **GPU matches** narrows the files on screen. An unknown GPU can still browse creators, games and saved files.
+- **Downloads → Driver Driver** on Android 10 or later creates one folder per creator without a folder picker. A custom folder still works when your device has a picker. Android 8 and 9 need a working picker. Changing the destination leaves existing files in place.
+- **Review** shows the source, file, destination and reasons to check a download. A checksum can identify a file or a change to that file. It can’t tell you whether the driver is safe or right for a game.
+- **GitHub** can reuse a complete release list for five minutes and creator profiles for a day. When GitHub sets a request limit, the app shows when to try again. Your library stays available. Signing in gives catalog requests a separate allowance.
+- **Android TV** has a launcher entry and controller navigation. Import support still depends on your emulator, hardware and available file picker.
+
+</details>
 
 ## Do I need a driver?
 
 **If your game already looks right and runs well, keep using the default.** You can use Driver Driver later if you run into a problem.
 
-An **emulator** is the app that runs your game. The **GPU** is the part of your handheld that draws the picture. A **graphics driver** translates drawing instructions into work the GPU understands. Android already has one, usually called **System** or **Default** in your emulator.
+An **emulator** is the app that runs your game. The **GPU** is the part of your device that draws the picture. A **graphics driver** translates drawing instructions into work the GPU understands. Android already has one, usually called **System** or **Default** in your emulator.
 
 Some emulators let you try another driver for a game. That can help with missing textures, flickering, crashes or slowdowns. It can also make things worse. **Turnip** is a Vulkan graphics driver (Vulkan is a way for games and emulators to communicate with graphics hardware) for supported Qualcomm Adreno GPUs. If you see **Mali** on your device, skip the Adreno Turnip packages in this guide.
 
@@ -22,13 +36,11 @@ Driver Driver finds and downloads files. **You choose which driver to use inside
 
 ## Your first game
 
-**New in 0.9.3** · Choose Simple or Advanced, follow an interactive walkthrough, explore creator profiles and try seven new themes. [See the release notes](https://github.com/chosen-man/driver-driver/releases/tag/v0.9.3).
-
 <a id="first-download"></a>
 ### 1. Install Driver Driver
 
 1. On your Android device, open the [latest release](https://github.com/chosen-man/driver-driver/releases/latest). You'll need Android 8.0 or newer.
-2. Under **Assets**, tap the file ending in **.apk**. For 0.9.3 that’s [Driver-Driver-v0.9.3.apk](https://github.com/chosen-man/driver-driver/releases/download/v0.9.3/Driver-Driver-v0.9.3.apk). The `.sha256` file is for checking the download. The source code ZIP is for developers.
+2. Under **Assets**, tap the file ending in **.apk**. For 0.9.4 that’s [Driver-Driver-v0.9.4.apk](https://github.com/chosen-man/driver-driver/releases/download/v0.9.4/Driver-Driver-v0.9.4.apk). The `.sha256` file is for checking the download. The source code ZIP is for developers.
 3. Open the APK from your downloads. If Android asks for permission to install from your browser or file manager, allow it for this install. You can turn that permission off again afterwards.
 4. Tap **Install** or **Update**, then **Open**. If you're updating, install over the previous GitHub version to keep your notes.
 
@@ -38,12 +50,12 @@ Driver Driver finds and downloads files. **You choose which driver to use inside
 
 ### First launch and walkthrough
 
-![First launch on a Retroid Pocket 6 with Simple and Advanced to choose from.](docs/screenshots/guide/modes.png)
+![First launch on Android with Simple and Advanced to choose from.](docs/screenshots/guide/modes.png)
 
 - **Simple** is for anyone new to downloading or using drivers. You get one suggestion at a time and help with each step.
 - **Advanced** is marked **Recommended** if you’ve downloaded and used drivers before. You can choose creators, compare releases and check game reports.
 
-Upgrading from 0.9.2 opens Advanced. Switch modes anytime in **Settings → Appearance**. Both modes share your folder, creators, files, notes and update rules.
+Updating from 0.9.3 keeps your selected mode. If you’re coming from 0.9.2, the app opens in Advanced. Switch modes anytime in **Settings → Appearance**. Both modes share your folder, creators, files, notes and update rules.
 
 The first time you open each mode, a short guide appears above the screen. Follow the outline around the next button. You’ll use the actual controls and download a real file if you choose to. If your game already runs well, you can keep the system driver.
 
@@ -56,7 +68,7 @@ To try again, open **? → Start walkthrough**. You can also switch modes or rep
 | ![Simple highlights Choose a folder, with Skip in the top right.](docs/screenshots/guide/simple-start.png) | ![Advanced highlights Creators in the driver list.](docs/screenshots/guide/advanced-tour.png) |
 
 1. **In Advanced, open Creators.** Choose who to follow, then tap **Done**. In Simple you can go straight to the next step.
-2. **Choose a folder.** In Android’s file picker, open **Documents** and create a folder called **Drivers**. Open it, then tap **Use this folder** and **Allow**. The guide reuses a working folder if you already chose one.
+2. **Choose a folder.** On Android 10 or later, tap **Downloads → Driver Driver** to create a folder for each creator. For a custom location, follow the [folder instructions](#choose-storage) below. The guide reuses a working folder if you already chose one.
 3. **Review the suggestion.** The guide checks your graphics chip and looks for a stable match for that model, then its family, then a unified build. You can tap **Try another**. If there’s no clear match, keep the system driver.
 4. **Download the highlighted file.** Keep the ZIP or ADPKG intact. The guide moves on when the file is ready and can reuse a verified copy. In Simple, tap **Show install steps**. In Advanced, open **My drivers** and tap **Install guide** on the highlighted file.
 5. **[Select the file in your emulator](#use-it).** The guide shows the folder and filename. Restart the game and check how it looks and runs. If you used an emulator shortcut, the guide asks how it went when you return. If you opened the emulator yourself, tap **How did it run?** Driver Driver can’t see which driver you selected.
@@ -64,11 +76,13 @@ To try again, open **? → Start walkthrough**. You can also switch modes or rep
 
 **Need to go back in Simple?** Use the arrow under the setup title or Android’s Back button. **Previous driver** undoes **Try another**. **Back to folder** lets you keep or change your folder. From the first step, **Back to app mode** returns to the mode chooser. After a download, **Back to driver** lets you review it again. Tap **Use saved file** to continue with the copy you already have.
 
-![Simple shows Back to folder and Use saved file when you revisit a saved driver.](docs/screenshots/guide/saved-review.png)
+| When the download finishes | Return to the same file |
+| --- | --- |
+| ![Tap Show install steps after a download or Back to driver to review your choice.](docs/screenshots/guide/saved.png) | ![Simple shows Back to folder and Use saved file when you revisit a saved driver.](docs/screenshots/guide/saved-review.png) |
 
 | Download a suggested file | Find the saved file in Advanced |
 | --- | --- |
-| ![The Download button is highlighted for an Adreno 740 suggestion.](docs/screenshots/guide/driver-choice.png) | ![The guide highlights My drivers after the download finishes.](docs/screenshots/guide/saved-step.png) |
+| ![Simple highlights Download driver for a unified driver that may work with Adreno 740.](docs/screenshots/guide/driver-choice.png) | ![The guide highlights My drivers after the download finishes.](docs/screenshots/guide/saved-step.png) |
 
 | Open the install guide | Find the file in the emulator |
 | --- | --- |
@@ -82,13 +96,17 @@ In Simple, tap **My downloads** to find a saved file. In Advanced, tap **My driv
 
 The following sections cover the full Advanced controls.
 
+<a id="choose-storage"></a>
 ### 2. Pick a folder you'll remember
 
-1. In **Drivers**, tap **Choose a folder** if it's your first download. To change folders, open **Filters** and tap the current folder under **Download folder**.
-2. In Android's folder picker, open **Documents**, create a folder called **Drivers**, and open it. Choose **Use this folder** and confirm access. If Android won't let you select a location, try a new subfolder inside Documents.
-3. Check the folder name shown by the app. The examples use **Walkthrough** and **DD-Live-Test**. Choose any name you'll recognise.
+1. In **Drivers**, tap **Choose a folder** or the current folder. You can change this later in **Settings → Downloads**.
+2. On Android 10 or later, choose **Downloads → Driver Driver** for quick setup. You can use this option even on an Android TV that has no folder picker.
+3. For a different location, tap **Choose another folder** if available. In Android’s picker, open **Documents** and create a folder called **Drivers**. Open it, choose **Use this folder** and allow access. On Android 8 and 9, you need a working folder picker.
+4. Check the folder shown on the Drivers screen. Changing the folder affects future downloads. Your current files stay where they are.
 
-![Filters with GPU match, prerelease, device and recent release switches, followed by the destination folder.](docs/screenshots/guide/folder.png)
+| Pick a storage location | Adjust the driver list |
+| --- | --- |
+| ![Use Downloads or select a folder on your device or SD card.](docs/screenshots/guide/storage.png) | ![Filters for GPU match, prereleases, device recommendations and recent releases.](docs/screenshots/guide/folder.png) |
 
 For your first test, leave **Automatic updates** off, **Hide GitHub prereleases** and **Recommended for your device** on, and **Show most recent only** off. That keeps older releases available if you need to go back. Tap **Done** if you opened the filters.
 
@@ -96,7 +114,7 @@ For your first test, leave **Automatic updates** off, **Hide GitHub prereleases*
 
 A **creator** publishes drivers on GitHub. A **repository** is their project page. A **release** is a version they published, sometimes with several files for different devices or emulators.
 
-1. Tap **Creators** beside the driver search box.
+1. In **Drivers**, tap **Creators**. On a wide screen, look below the device details on the left.
 2. Start with **Recommended**. Tap a creator to turn it on or off. A tick means it's enabled. **All creators** shows the full list, including your own additions. Switching views doesn't change what you follow.
 3. Tap **Done** to close the list. Use the circular arrow to refresh.
 
@@ -112,22 +130,24 @@ For **faux123**, the profile also links to [device tests](https://github.com/fau
 
 **Which one should I try?** Start with a driver someone has tested with your game, GPU and emulator. [Look up a game](#games) if you're unsure. A GPU match narrows the options. It can't tell you which file will work best.
 
-- **Retroid Pocket 6** — Look for **Adreno 740**. A file marked **7xx** targets a family of GPUs. Check the notes for any exclusions or a more specific model.
-- **Retroid Pocket Duo** — Look for **Adreno 722**. Fresh setups select [Turnip Duo](https://github.com/sherft2607/turnip-adreno722-duo), [Vauzi](https://github.com/Vauzi-17/710) and [faux123](https://github.com/faux123/turnip-faux123-driver). If you upgraded, you can enable them yourself. [Banner](https://github.com/The412Banner/Banners-Turnip) has experimental 722 builds and [ARMSX2](https://github.com/bmdhacks/armsx2-turnip) targets that emulator. Both are in **All creators**.
+- **Adreno 740** (including the Retroid Pocket 6) — Check for your exact model first. A file marked **7xx** targets a family of GPUs. Check the notes for any exclusions or a more specific model.
+- **Adreno 722** (including the Retroid Pocket Duo) — Look for a build that explicitly includes this model. Fresh setups select [Turnip Duo](https://github.com/sherft2607/turnip-adreno722-duo), [Vauzi](https://github.com/Vauzi-17/710) and [faux123](https://github.com/faux123/turnip-faux123-driver). If you upgraded, you can enable them yourself. [Banner](https://github.com/The412Banner/Banners-Turnip) has experimental 722 builds and [ARMSX2](https://github.com/bmdhacks/armsx2-turnip) targets that emulator. Both are in **All creators**.
 - **DroidDeck** — In **All creators**, look for [DroidDeck](https://github.com/Droid-Deck/Drivers/releases) for newer builds from the WinNative team. Only the separate emulator ZIP appears. Review its requirements manually.
-- **Other devices** — Check the GPU shown in the app. If detection is wrong and you know your Adreno family, use **Settings → Downloads → Device matching**. A manual selection changes Advanced filtering and automatic downloads. Simple and both walkthroughs always use the detected GPU. It can't confirm a specific model.
+- **Other GPUs** — Check the GPU shown in the app. If detection is wrong and you know your Adreno family, use **Settings → Downloads → Device matching**. A manual selection changes Advanced filtering and automatic downloads. Simple and both walkthroughs always use the detected GPU. A family choice can’t confirm a specific model. If your device reports a different GPU, you can’t override it as Adreno.
 
-**Three optional projects in All creators** offer manual downloads. You can follow them for release alerts. They won’t be selected by the walkthrough or downloaded automatically. Check the release notes for your hardware, emulator and Android version before trying a build.
+[Mesa Android](https://github.com/nihui/mesa-turnip-android-driver/releases/tag/26.3.3) and [PanVK for Mali](https://github.com/zenithblue-oss/panvk-kbase-android/releases/tag/panvk-kbase-v27.0.0) need manual review. Mesa Android 26.3.3 contains a raw Vulkan library. Only use it with a loader that accepts this format. PanVK needs a compatible Arm GPU, kernel, 64-bit Android environment and loader. Check the project’s device list. The AdrenoTools archive needs at least Android 10 and the ADPKG archive at least Android 15. If in doubt, keep the system driver.
+
+**Three other projects in All creators** offer manual downloads. You can follow them for release alerts. They won’t be selected by the walkthrough or downloaded automatically. Check the release notes for your hardware, emulator and Android version before trying a build.
 
 - [TurnipZ](https://github.com/AlexSanz0902/turnip-sd865-z/releases/tag/v0.5.0) targets Adreno 650 and added initial Adreno 740 support in 0.5.0.
 - [Balemuni Apex v2](https://github.com/Balemuni/Balemunis-Aurora/releases/tag/V2) needs Android 13 or newer. The Ultimate variant targets Snapdragon 8 Gen 2.
 - [Peanuts Native P1-Fix](https://github.com/Alliance-Sky/turnip-peanuts-native/releases/tag/P1-Fix) has separate archives for Adreno 6xx and 7xx on Android 12 or newer, and 8xx on Android 14 or newer.
 
-![Downloads on the Retroid Pocket 6. Device matching is set to Automatic and detects the Adreno 740.](docs/screenshots/guide/downloads.png)
+![Downloads on Android. Device matching is set to Automatic and detects the Adreno 740.](docs/screenshots/guide/downloads.png)
 
 #### Read the GPU label
 
-Open **Drivers → Filters → GPU match** to narrow the list. This filter only changes what you see. Tap the filename or match label to see why a file was included.
+In **Drivers**, tap **GPU matches** to see likely matches when available. Tap again to show the rest. Use **Filters → GPU match** for a specific category. These filters change what you see. Tap a filename or match label to see why it was included.
 
 | Label | How to use it |
 | --- | --- |
@@ -139,18 +159,24 @@ Open **Drivers → Filters → GPU match** to narrow the list. This filter only 
 
 **Recommended for your device** hides known mismatches. Experimental and unclear files remain available for manual review. Neither is downloaded automatically. If **Exact GPU** returns nothing, clear the GPU filter and look for a compatible family or unified build.
 
+| See likely matches | Understand why a file appears |
+| --- | --- |
+| ![Four likely matches after selecting GPU matches.](docs/screenshots/guide/gpu-match.png) | ![An example of a unified build and its checksum information.](docs/screenshots/guide/gpu-why.png) |
+
 ### 4. Download one archive
 
 1. Find a release in **Drivers**. Use **Search drivers** to narrow the list by creator, version or filename.
 2. Tap **Details**. To compare two builds, choose **Compare with another release** and tap **Compare** on the second one. Check the creator's instructions and the exact file for your GPU and emulator. If the app says **GPU support unclear**, check the notes before proceeding. Skip files you can't identify.
-3. Tap **Download** next to the file you want. To save it in **My drivers** for later, tap the bookmark icon. A filled bookmark means it’s in your library. **Again** requests a fresh copy.
-4. Wait for the saved message and check mark. Keep the archive as downloaded, including the full filename. **Don't unzip or rename it.**
+3. Tap **Download** next to the file you want. If you see **Review**, check the source, filename, requirements and any warnings first. **Requirements** explains why a file is blocked. If you’re unsure, keep your current driver. To bookmark a release for later, tap the bookmark icon.
+4. Wait for the saved message and check mark. **Install guide** opens instructions for the downloaded file. To get a fresh copy, use **My drivers → More → Download again**. Keep the full filename and **leave the archive zipped**.
 
-![Driver details include release notes, Compare with another release and a link to the creator’s GitHub page.](docs/screenshots/guide/driver.png)
+| Check what the creator published | Review a file with unclear GPU support |
+| --- | --- |
+| ![Driver details include the filename, compatibility, comparison and GitHub buttons.](docs/screenshots/guide/driver.png) | ![Review download shows a missing GPU target, source, download size, checksum and creator folder.](docs/screenshots/guide/review.png) |
 
-If you chose **Documents → Drivers**, a StevenMXZ download might look like this.
+With the built-in Downloads option, the example file is here.
 
-`Documents/Drivers/StevenMXZ/Turnip_v27.0.0-R4-Unified.zip`
+`Downloads/Driver Driver/StevenMXZ/Turnip_v27.0.0-R4-Unified.zip`
 
 Each GitHub owner gets a separate folder. The owner name can differ from the creator's display name.
 
@@ -172,9 +198,9 @@ Load the same save or scene you tried before. Keep the resolution and other sett
 - **Better?** In **My drivers**, tap the pin icon on that archive. Use **Pins** to find it quickly later.
 - **Worse or crashing?** Close the game, return to the emulator's driver menu, choose **System**, **Default** or your previous working driver, and restart the game. You don't need to delete anything to switch back.
 
-![My drivers shows the saved file, pin, Install guide, Log test and More.](docs/screenshots/guide/library.png)
+![My drivers shows the saved file, pin, Install guide, Log a test and More.](docs/screenshots/guide/library.png)
 
-Tap **Log test**, enter the game title and emulator version, choose **Known good** or **Has issues**, then scroll down to add notes and tap **Save**. For example, “The black road textures are gone, but the menu still flickers.” Use the same game title and emulator spelling each time to keep results together.
+Tap **Log a test**, enter the game title and emulator version, choose **Known good** or **Has issues**, then scroll down to add notes and tap **Save**. For example, “The black road textures are gone, but the menu still flickers.” Use the same game title and emulator spelling each time to keep results together.
 
 ![Game notes dialog with fields for the game and emulator version. Scroll inside the dialog for the verdict and notes.](docs/screenshots/guide/notes.png)
 
@@ -183,9 +209,11 @@ Tap **Log test**, enter the game title and emulator version, choose **Known good
 <a id="games"></a>
 ## Find a driver by game
 
+**Advanced** lets you search, compare and save setups. When you open a shared report in Simple, you can read it without changing your downloads.
+
 1. Open **Games**. Type part of a title or tap one of your five most recently tested games to fill in the search box. Tap **Find games** or use the keyboard search key. Check the platform before choosing **View reports**. If your game doesn't appear, try a shorter title.
 2. Select **Same GPU only** to narrow the community reports. Compare the device and emulator too. Tap **Load more reports** to check another page. The filter applies to the pages you've loaded. If a report omits the GPU name, Driver Driver checks the chip ID against EmuReady’s public catalog. Turn off the filter to include reports where the GPU is still unknown.
-3. On a report, tap **Load driver & settings**. Check what the player actually used. **Save report for this game** bookmarks the report even if the file isn't available.
+3. On a report, tap **Show driver & settings**. Check what the player actually used. **Save report for this game** bookmarks the report even if the file isn't available.
 4. If Driver Driver finds a unique matching filename, review the source, then tap **Download** or **Save for this game**. If there's no match, try **Drivers → Filters → Older releases** and check that creator is enabled. Return to the report or open the original on EmuReady.
 
 | Find the right game | Compare similar hardware |
@@ -206,7 +234,9 @@ The list is handpicked. It doesn't automatically find every GitHub project.
 3. Paste the project address or just `owner/repository`. For example, the project part of `https://github.com/Vauzi-17/710` is `Vauzi-17/710`. This example is already built in, so you can simply enable it in **All creators**.
 4. Tap **Add source**. Custom sources start in notification mode. To propose a source for everyone, tap **Creators → Suggest a creator** and review the public GitHub issue before submitting it.
 
-![Add a GitHub creator dialog showing the owner/repository field and Add source button.](docs/screenshots/guide/add.png)
+| Your first custom creator | Enter the repository |
+| --- | --- |
+| ![First-use guide showing where to find a GitHub repository name.](docs/screenshots/guide/add-guide.png) | ![Add a GitHub creator with the owner/repository field and Add source button.](docs/screenshots/guide/add.png) |
 
 <a id="app-updates"></a>
 ## Update Driver Driver itself
@@ -218,7 +248,7 @@ The list is handpicked. It doesn't automatically find every GitHub project.
 3. To hear about updates while the app is closed, tap **Enable Android alerts** and allow notifications. If you previously blocked alerts, enable **Driver Driver app updates** in Android's notification settings. You'll still see the banner with Android notifications off.
 4. Tap the banner, the notification or the new version in Settings. Review the release on GitHub, download the **.apk** under **Assets**, open it and choose **Update**. Keep your existing installation so your notes and creator choices carry over.
 
-![App updates on the RP6 showing the installed version, Check now, Android alerts, the last successful check and the automatic checks switch.](docs/screenshots/guide/app-updates.png)
+![App updates showing the installed version, Check now, Android alerts, the last successful check and the automatic checks switch.](docs/screenshots/guide/app-updates.png)
 
 Closing the banner hides it for that version. The release stays available in Settings. If a check fails, the last successful check time stays visible. App checks use the public Driver Driver release page and work without GitHub sign-in, a driver folder or automatic driver downloads.
 
@@ -232,7 +262,7 @@ If you only want to check for drivers when you open the app, use the refresh arr
 3. Select **Creators** in Settings. Tap **Allow release notifications** and accept Android's prompt if you'd like alerts.
 4. Choose a rule for each enabled creator. For automatic downloads, tap **Size limit** to cycle through 25, 50 or 100 MiB and no limit. For manual downloads, choose **Notify** or **Off**. Tap **Done** when finished.
 
-![Settings showing the alert permission, size limit and update choices for KIMCHI.](docs/screenshots/guide/updates.png)
+![Creator settings with notifications, download rules and a size limit.](docs/screenshots/guide/updates.png)
 
 | Rule | What happens |
 | --- | --- |
@@ -240,6 +270,8 @@ If you only want to check for drivers when you open the app, use the refresh arr
 | **Download** | Save a new archive automatically when there's one eligible choice within your limit. |
 | **Balanced** or **Performance** | Look for the creator's `-b_` or `-p_` filename marker. Many creators don't use these markers. |
 | **Off** | Skip background checks for this creator. You can still browse manually. |
+
+A custom creator starts on **Notify**. If you explicitly choose automatic downloads for that project, the release must identify an Android package, match your selected GPU and include a SHA-256 checksum from GitHub.
 
 If there are several possible files, no eligible automatic match or a file over the size limit, look for a notification and review the release manually. Automatic downloads save files only. Your emulator keeps using the driver you selected.
 
@@ -272,7 +304,7 @@ For a full check or a backup, open **My drivers → Storage & backup**. Before m
 
 | Task | Steps |
 | --- | --- |
-| Check downloads | Tap **Check all files**. **Verified** means the checksum matches. The app uses GitHub's checksum when available, or a fingerprint saved during download. **Size only** means an older entry has neither. Use **Show problems only** if any files need attention. |
+| Check downloads | Tap **Check all files**. The result tells you whether the file matches GitHub’s checksum, your original download or a backup. A size match alone can’t verify the contents. Use **Show problems only** if any files need attention. |
 | Find a missing file | Tap **Storage** to see linked files, then **Check file**. If access changed, select the folder again. Use **Relink** or **Download a new copy** to recover the archive. |
 | Back up notes | Tap **Export library** and save the JSON file somewhere safe. It contains game notes and GitHub links. Keep it private and copy the archive folder separately. The app checks the restore limits of 10,000 drivers and four million characters before asking where to save. |
 | Restore notes | Tap **Import / merge**, select the JSON file, review the counts and tap **Merge**. Existing notes win for the same archive. Different uploads at a reused URL stay separate. Relink matching files or download them again. |
@@ -283,7 +315,7 @@ For a full check or a backup, open **My drivers → Storage & backup**. Before m
 - **Delete file** permanently removes the linked archive. The library entry and game history stay. If you also want to remove the record, delete the file first.
 - **Forget** removes the library entry and its notes. The archive stays in your folder. Use **Undo** if you forgot a record by mistake. Undo can't restore a deleted file.
 
-Both actions ask for confirmation. Tap the filled pin to unpin a protected archive first. If the app can't confirm the file belongs to the selected folder, check its location before trying again.
+Both actions ask for confirmation. Tap the filled pin to unpin a protected archive first. If the app can't confirm the file belongs to the selected folder, check its location before trying again. Automatic downloads skip a copy you deliberately deleted. You can still download it again manually.
 
 ![Delete confirmation showing the creator and filename and explaining that game history is kept.](docs/screenshots/guide/delete.png)
 
@@ -294,9 +326,10 @@ Both actions ask for confirmation. Tap the filled pin to unpin a protected archi
 | --- | --- |
 | No drivers listed | Enable a creator, clear the search and tap refresh. Check your connection and any error beside the source. |
 | A creator failed to refresh | Tap **Details** for the reason. **Retry failed** checks just the affected creators. Saved results may be older than GitHub. |
+| GitHub request limit reached | Wait until the time shown or [sign in](#login) for a higher catalog allowance. You can still use **My drivers**. App update checks use GitHub’s guest allowance. |
 | A version is missing | Turn off **Show most recent only** and tap **Older releases**. Repeat to expand the search up to 96 releases per source. **Hide GitHub prereleases** follows the creator's GitHub label. |
-| Unsure which version changed something | Tap **Compare** on one release and **Compare now** on another. Read the notes and filenames together. Tap **Clear** on the first release when done. |
-| The emulator can't see the file | Check **My drivers** for **File linked**. A **Saved for later** entry still needs downloading. Open the creator subfolder and check the emulator accepts that archive type. |
+| Unsure which version changed something | Open **Details → Compare with another release** and tap **Compare** on the second one. Read the notes and filenames together. Tap **Clear** on the first release when done. |
+| The emulator can't see the file | Check **My drivers** for **Downloaded**. A **Saved for later** entry still needs downloading. Open the creator subfolder and check the emulator accepts that archive type. |
 | The screen goes black or the game crashes | Return to the emulator's settings before launching the game. Restore the previous driver or **System**. Check both per-game and global settings. |
 | Automatic updates seem quiet | Check the folder, global switch, network restriction, notification permission, creator rule and size limit. Check **Settings → Downloads** for the last result. |
 | GitHub approved the request but you're still a guest | Reopen Driver Driver and wait a few seconds. Use **View code** and **I've authorized**. If the request expired, retry with the newest code. |
@@ -308,17 +341,19 @@ Still stuck? [Open an issue](https://github.com/chosen-man/driver-driver/issues/
 
 Open the gear at the top right and select **Appearance**. Changes show up immediately and stay selected after you close the app.
 
-![Settings with Simple and Advanced, a Replay walkthrough button and theme options.](docs/screenshots/guide/mode-settings.png)
+| Switch modes or replay the guide | Choose a language |
+| --- | --- |
+| ![Appearance settings with Language, Simple, Advanced and Replay Advanced walkthrough.](docs/screenshots/guide/mode-settings.png) | ![Choose a language by its own name, or follow Android’s language. Scroll to see all 11 choices.](docs/screenshots/guide/language.png) |
 
 1. Under **Display**, choose **Auto** to follow Android, or choose **Light**, **Dark** or **Black**. Black keeps the background pure black and hides the wallpaper.
 2. Scroll down to **Theme**. Tap an illustration to try it. Your choice works in both Simple and Advanced and keeps your display setting.
 3. To customize **Classic**, tap a **Classic accent** circle. Picking a circle switches back to Classic. Choose **Auto** and **Lime** to restore the original look.
 4. Tap **Done** to return.
 
-![All eight theme choices with Boy with Sword selected on a Retroid Pocket 6.](docs/screenshots/guide/themes.png)
+![All eight theme choices with Boy with Sword selected on an Android handheld.](docs/screenshots/guide/themes.png)
 
 <details>
-<summary>See the seven new themes on the RP6</summary>
+<summary>See the console and retro themes on an Android handheld</summary>
 
 | Switch It Up | PlayStaysOn |
 | --- | --- |
@@ -328,15 +363,15 @@ Open the gear at the top right and select **Appearance**. Changes show up immedi
 | **Super Pipe Bros.** | **Blue Blur** |
 | ![Pixel clouds and brick trim under the header.](docs/screenshots/guide/super-pipe-bros.png) | ![Cobalt checkerboard with gold rings.](docs/screenshots/guide/blue-blur.png) |
 | **Game Brick** | **Classic** |
-| ![Green LCD grid and berry buttons.](docs/screenshots/guide/game-brick.png) | ![The original Driver Driver look.](docs/screenshots/guide/home.png) |
+| ![Green LCD grid and berry buttons.](docs/screenshots/guide/game-brick.png) | ![Classic with Lime selected.](docs/screenshots/guide/home.png) |
 
 </details>
 
-In Advanced mode on smaller screens, **Drivers**, **My drivers** and **Games** sit along the bottom. When you have a keyboard open, finish typing or close it to see the tabs again.
+In Advanced on smaller screens, **Drivers**, **My drivers** and **Games** sit along the bottom. When you have a keyboard open, finish typing or close it to see the tabs again.
 
 | Light with Blue | Black with Violet |
 | --- | --- |
-| ![Light mode with Blue on the RP6.](docs/screenshots/guide/light.png) | ![Black mode with Violet on the RP6.](docs/screenshots/guide/black.png) |
+| ![Light mode with Blue on an Android handheld.](docs/screenshots/guide/light.png) | ![Black mode with Violet on an Android handheld.](docs/screenshots/guide/black.png) |
 
 ## More controls
 
@@ -368,7 +403,7 @@ You can download and use the official APK for free. App stores and update servic
 
 ### Build
 
-Open the project in Android Studio with Android SDK 36 installed, or run the following command.
+Open the project in Android Studio with Android SDK Platform 37.0 installed, or run the following command.
 
 `bash gradlew :app:assembleDebug`
 
@@ -409,6 +444,6 @@ The console and retro themes use original illustrations drawn in the app. The op
 
 ## Studio
 
-If Driver Driver helped you get a game running, [give it a star on GitHub](https://github.com/chosen-man/driver-driver) to help other handheld owners find it.
+If Driver Driver helped you get a game running, [give it a star on GitHub](https://github.com/chosen-man/driver-driver) to help other Android players find it.
 
 Built by [Chosen Man Studio](https://chosenman.studio). Support development through [Buy me a coffee](https://www.paypal.com/donate?hosted_button_id=4FWKFJTKDMCJJ).

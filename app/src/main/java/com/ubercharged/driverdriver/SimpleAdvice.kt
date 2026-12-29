@@ -2,35 +2,24 @@ package com.ubercharged.driverdriver
 
 import com.ubercharged.driverdriver.DeviceAdvisor.Match
 
-internal data class SimplePick(val release: DriverRelease, val asset: DriverAsset, val reason: String)
+internal data class SimplePick(val release: DriverRelease, val asset: DriverAsset, val reason: UiMessage)
 
 /** A single suggestion for manual download. Never changes creator or background update settings. */
 internal object SimpleAdvice {
     enum class Hardware { SUPPORTED, UNKNOWN, UNSUPPORTED }
 
-    private val otherGpu = Regex("""(?i)\b(mali|powervr|xclipse|immortalis)\b""")
-
     fun hardware(profile: DeviceProfile): Hardware = when (profile.adrenoGeneration) {
         in 6..8 -> Hardware.SUPPORTED
-        null -> if (otherGpu.containsMatchIn(profile.label)) Hardware.UNSUPPORTED else Hardware.UNKNOWN
+        null -> if (profile.otherGpu) Hardware.UNSUPPORTED else Hardware.UNKNOWN
         else -> Hardware.UNSUPPORTED
     }
 
     // Opt in only sources that publish emulator archives. A new catalog entry can target a
     // particular emulator or contain Android and Linux in the same ZIP.
     private val emulatorRepos = setOf(
-        "K11MCH1/AdrenoToolsDrivers", "StevenMXZ/Adreno-Tools-Drivers", "MrPurple666/purple-turnip",
+        "K11MCH1/AdrenoToolsDrivers", "StevenMXZ/Adreno-Tools-Drivers", DownloadPolicy.PURPLE,
         DriverCatalog.DUO, DriverCatalog.FAUX,
     )
-
-    // Some authors publish test releases as stable on GitHub, or bundle tools alongside drivers.
-    private val needsReview = Regex(
-        """(?i)(?<![a-z])(?:dev(?:elopment)?|debug|preview|pre|early[ _-]?access|rc|canary|snapshot|wip|""" +
-            """linux|wayland|windows|winlator|steam|glibc|magisk|kernelsu|ksu|root|source|src|symbols)(?![a-z])"""
-    )
-
-    // Only trust a standalone support declaration, never incidental GPU mentions in changelogs.
-    private val purpleSupport = Regex("""(?im)^[ •-]*Unified:[ ]*(A[678]XX(?:,[ ]*A[678]XX)*)[ ]*\r?$""")
 
     private data class Candidate(val pick: SimplePick, val rank: Int)
 
@@ -40,6 +29,30 @@ internal object SimpleAdvice {
             ?: return false
         val pick = recommend(listOf(release), DriverCatalog.curated, profile, listOf(saved))
         return pick?.asset?.archiveKey == saved.asset.archiveKey
+    }
+
+    // A language change recreates the screen and can trigger a refresh. During a temporary
+    // outage, only continue an existing selection backed by a usable file. InstallDialog
+    // still verifies its bytes and package metadata before showing any import steps.
+    fun forWalkthrough(
+        releases: List<DriverRelease>, sources: List<DriverSource>, profile: DeviceProfile,
+        library: List<SavedDriver>, errors: Map<String, Problem>, selected: String?, health: FileCheck?,
+    ): SimplePick? {
+        val eligible = if (selected == null) releases else releases.filter { row ->
+            row.assets.any { it.archiveKey == selected }
+        }
+        val active = sources.filterNot { it.repo in errors }
+        val fresh = recommend(eligible, active, profile, library)
+        if (selected == null) return fresh
+        if (fresh != null) return fresh.takeIf { it.asset.archiveKey == selected }
+        if (!TourStep.canImport(health, false)) return null
+        val file = library.firstOrNull { it.asset.archiveKey == selected } ?: return null
+        if (file.documentUri == null || file.checksum == null || file.removedByUser || file.fromBackup) return null
+        val unavailable = sources.filter { source ->
+            val error = errors[source.repo] ?: return@filter false
+            error.retryable || error.message.id == R.string.quota_reset || error.message.id == R.string.github_limit
+        }
+        return recommend(eligible, unavailable, profile, library)?.takeIf { it.asset.archiveKey == selected }
     }
 
     fun recommend(
@@ -54,8 +67,7 @@ internal object SimpleAdvice {
         val byUrl = library.groupBy { it.asset.downloadUrl }
         return releases.asSequence()
             .filter { it.sourceRepo in enabled && !it.prerelease }
-            .filter { it.sourceRepo != "MrPurple666/purple-turnip" || sdk >= 30 }
-            .filterNot { needsReview.containsMatchIn(it.title) || needsReview.containsMatchIn(it.tag) }
+            .filter { DownloadPolicy.supportsAndroid(it, sdk) }
             .mapNotNull { chooseVariant(it, profile, byUrl) }
             .maxWithOrNull(compareBy<Candidate> { it.rank }.thenBy { it.pick.release.publishedAt })
             ?.pick
@@ -67,15 +79,10 @@ internal object SimpleAdvice {
         byUrl: Map<String, List<SavedDriver>>,
     ): Candidate? {
         val candidates = release.assets.mapNotNull { asset ->
-            if (!DriverCatalog.isDriverAsset(asset.name) || needsReview.containsMatchIn(asset.name)) return@mapNotNull null
+            if (DownloadPolicy.needsReview(release, asset)) return@mapNotNull null
             val saved = byUrl[asset.downloadUrl].orEmpty()
             if (requiresReview(asset, saved, null)) return@mapNotNull null
-            if (saved.any { it.asset.archiveKey == asset.archiveKey && it.verdict == DriverVerdict.ISSUES }) return@mapNotNull null
-            val advice = DeviceAdvisor.advice(release, asset, profile)
-            val match = if (advice.match == Match.UNKNOWN && release.sourceRepo == "MrPurple666/purple-turnip" &&
-                release.originalAssetCount == 1 && release.assets.size == 1 &&
-                purpleSupport.find(release.notes)?.groupValues?.get(1)?.contains("A${profile.adrenoGeneration}XX", true) == true
-            ) Match.UNIVERSAL else advice.match
+            val match = DeviceAdvisor.match(release, asset, profile)
             val rank = when (match) {
                 Match.EXACT -> 3
                 Match.FAMILY -> 2
@@ -83,9 +90,9 @@ internal object SimpleAdvice {
                 else -> return@mapNotNull null
             }
             val reason = when (match) {
-                Match.EXACT -> "This build lists your ${profile.label}. Test it with one game first."
-                Match.FAMILY -> "Made for the Adreno ${profile.adrenoGeneration}00 series, which includes your graphics chip. Try it with one game first."
-                else -> "One file for several graphics chips. It may work on your ${profile.label}. Try it with one game first."
+                Match.EXACT -> msg(R.string.simple_exact, profile)
+                Match.FAMILY -> msg(R.string.simple_family, profile.adrenoGeneration)
+                else -> msg(R.string.simple_unified, profile)
             }
             Candidate(SimplePick(release, asset, reason), rank)
         }

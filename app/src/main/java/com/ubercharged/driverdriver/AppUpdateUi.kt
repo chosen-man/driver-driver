@@ -1,5 +1,6 @@
 package com.ubercharged.driverdriver
 
+import androidx.compose.ui.res.stringResource
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -44,7 +45,7 @@ internal fun Context.openWebLink(url: String) {
         require(uri.scheme == "https" && !uri.host.isNullOrBlank())
         startActivity(Intent(Intent.ACTION_VIEW, uri))
     } catch (_: Exception) {
-        Toast.makeText(this, "Couldn’t open the link. Check that a browser is installed.", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, getString(R.string.browser_required), Toast.LENGTH_LONG).show()
     }
 }
 
@@ -61,13 +62,13 @@ internal fun AppUpdateBanner(updates: AppUpdates) {
         TextButton(onClick = { context.openWebLink(release.page) }, modifier = Modifier.weight(1f)) {
             Icon(Icons.Outlined.SystemUpdate, null, Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Driver Driver ${release.version} available", Modifier.weight(1f), fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.update_available, release.version), Modifier.weight(1f), fontWeight = FontWeight.Bold)
             Text("GitHub")
             Spacer(Modifier.width(4.dp))
             Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, Modifier.size(16.dp))
         }
         IconButton(onClick = { updates.dismiss(release) }) {
-            Icon(Icons.Outlined.Close, "Dismiss this version")
+            Icon(Icons.Outlined.Close, stringResource(R.string.dismiss_release))
         }
     }
 }
@@ -78,41 +79,41 @@ internal fun AppUpdateSettings(updates: AppUpdates, requestNotifications: () -> 
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionTitle("App updates", Icons.Outlined.SystemUpdate)
+        SectionTitle(stringResource(R.string.app_updates), Icons.Outlined.SystemUpdate)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Driver Driver ${BuildConfig.VERSION_NAME}", color = colors.onSurface, fontWeight = FontWeight.Bold)
                 Text(when {
-                    state.checking -> "Checking GitHub…"
-                    state.available != null -> "Version ${state.available?.version} available"
-                    state.error != null || state.checkedAt == 0L -> "Check for a new APK on GitHub"
-                    else -> "You’re up to date"
+                    state.checking -> stringResource(R.string.checking_github)
+                    state.available != null -> stringResource(R.string.new_version, state.available?.version.orEmpty())
+                    state.error != null || state.checkedAt == 0L -> stringResource(R.string.check_new_apk)
+                    else -> stringResource(R.string.up_to_date)
                 }, color = if (state.available != null) colors.primary else colors.onSurfaceVariant, fontSize = 13.sp)
             }
             OutlinedButton(enabled = !state.checking, onClick = { updates.refresh(manual = true) }) {
-                Text("Check now")
+                Text(stringResource(R.string.check_now))
             }
         }
         state.available?.let { release ->
             Button(onClick = { context.openWebLink(release.page) }) {
-                Text("View ${release.version} on GitHub")
+                Text(stringResource(R.string.view_release, release.version))
                 Spacer(Modifier.width(6.dp))
                 Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, Modifier.size(16.dp))
             }
         }
-        if (!state.checking) state.error?.let { Text(it, color = colors.error, fontSize = 13.sp) }
+        if (!state.checking) state.error?.let { Text(stringResource(it.message), color = colors.error, fontSize = 13.sp) }
         if (state.automatic && !state.notificationsAllowed) {
-            TextButton(onClick = requestNotifications) { Text("Enable Android alerts") }
+            TextButton(onClick = requestNotifications) { Text(stringResource(R.string.android_alerts)) }
         }
         if (state.checkedAt > 0L) {
-            val checked = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(state.checkedAt))
-            Text("Last checked $checked", color = colors.onSurfaceVariant, fontSize = 12.sp)
+            val checked = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, androidx.compose.ui.platform.LocalConfiguration.current.locales[0]).format(Date(state.checkedAt))
+            Text(stringResource(R.string.last_app_check, checked), color = colors.onSurfaceVariant, fontSize = 12.sp)
         }
         HorizontalDivider(color = Line)
-        CheckRow("Automatic app checks", "Checks GitHub about twice a day. You choose when to install.",
+        CheckRow(stringResource(R.string.automatic_checks), stringResource(R.string.check_frequency),
             state.automatic, updates::setAutomatic)
         if (state.automatic) {
-            Text(if (state.notificationsAllowed) "In-app and Android alerts are on." else "You’ll see updates in the app.",
+            Text(if (state.notificationsAllowed) stringResource(R.string.alerts_both) else stringResource(R.string.alerts_app),
                 color = colors.onSurfaceVariant, fontSize = 12.sp)
         }
     }

@@ -1,5 +1,6 @@
 package com.ubercharged.driverdriver
 
+import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,17 +29,17 @@ import androidx.compose.ui.unit.dp
 internal fun SimpleHeader(back: Boolean, home: () -> Unit, coffee: () -> Unit, help: () -> Unit, settings: () -> Unit,
                           refresh: () -> Unit, loading: Boolean) {
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (back) IconButton(onClick = home) {
-            Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back to setup", tint = Accent)
+        if (back) IconButton(modifier = Modifier.focusOutline(), onClick = home) {
+            Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back_setup), tint = Accent)
         }
         AdaptiveBrand(Modifier.weight(1f))
-        if (!back) IconButton(onClick = refresh, enabled = !loading) {
+        if (!back) IconButton(modifier = Modifier.focusOutline(), onClick = refresh, enabled = !loading) {
             if (loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-            else Icon(Icons.Outlined.Refresh, "Refresh drivers", tint = Muted)
+            else Icon(Icons.Outlined.Refresh, stringResource(R.string.refresh_drivers), tint = Muted)
         }
         CoffeeButton(coffee)
-        IconButton(onClick = help) { Icon(Icons.AutoMirrored.Outlined.HelpOutline, "Help", tint = Muted) }
-        IconButton(onClick = settings) { Icon(Icons.Outlined.Settings, "Settings", tint = OnSurface) }
+        IconButton(modifier = Modifier.focusOutline(), onClick = help) { Icon(Icons.AutoMirrored.Outlined.HelpOutline, stringResource(R.string.help), tint = Muted) }
+        IconButton(modifier = Modifier.focusOutline(), onClick = settings) { Icon(Icons.Outlined.Settings, stringResource(R.string.settings), tint = OnSurface) }
     }
 }
 
@@ -48,6 +49,8 @@ internal fun SimpleHome(
     live: LiveGuide?,
     detected: DeviceProfile,
     checks: Map<String, FileCheck>,
+    folderReady: Boolean?,
+    observersReady: Boolean,
     onFolder: () -> Unit,
     onRefresh: () -> Unit,
     onDownload: (SimplePick) -> Unit,
@@ -66,25 +69,22 @@ internal fun SimpleHome(
     }
     var skipped by rememberSaveable(live != null) { mutableStateOf(listOf<String>()) }
     var review by rememberSaveable(live != null) { mutableStateOf<SimpleReview?>(null) }
-    val pick = if (live != null) live.pick else remember(state.releases, enabled, detected, state.library, skipped) {
+    val pick = if (live != null || state.loadingState != LoadingState.READY) live?.pick
+    else remember(state.releases, enabled, detected, state.library, skipped) {
         SimpleAdvice.recommend(state.releases.filterNot { it.htmlUrl in skipped }, enabled, detected, state.library)
     }
     val entry = downloads.firstOrNull { it.asset.archiveKey == pick?.asset?.archiveKey }
     val check = entry?.let { checks[it.asset.archiveKey] }
     val busy = pick != null && pick.asset.downloadUrl in state.downloadingUrls
     val folder = state.destinationName
-    val screen = live?.action ?: when {
-        loading && pick == null -> GuideAction.CHECKING
-        pick == null -> GuideAction.NO_MATCH
-        busy -> GuideAction.TRANSFER
-        entry != null && check == null -> GuideAction.CHECKING
-        entry?.checksum != null && TourStep.canImport(check, false) -> GuideAction.INSTALL
-        folder == null -> GuideAction.FOLDER
-        else -> GuideAction.DOWNLOAD
-    }.reviewing(review)
+    val screen = live?.action ?: guideAction(
+        step = TourStep.FILE, folder = folderReady, ready = observersReady && !loading,
+        supported = hardware == SimpleAdvice.Hardware.SUPPORTED, asset = pick?.asset,
+        saved = entry, health = check, busy = busy, selected = null,
+    ).reviewing(review)
     val step = when (screen) {
         GuideAction.FOLDER, GuideAction.REVIEW_FOLDER -> 1
-        GuideAction.INSTALL -> 3
+        GuideAction.INSTALL, GuideAction.RESULT -> 3
         else -> 2
     }
     fun showReview(page: SimpleReview?) {
@@ -119,10 +119,10 @@ internal fun SimpleHome(
             onNotes(active)
         } else AlertDialog(
             onDismissRequest = { guide = null },
-            title = { Text("Keep the system driver") },
-            text = { Text("We can’t confirm this file is a good match for your device. Try a suggestion from Simple, or review the file in Advanced → My drivers.") },
-            confirmButton = { TextButton(onClick = { guide = null }) { Text("Close") } },
-            dismissButton = { TextButton(onClick = { guide = null; onNotes(active) }) { Text("View notes") } },
+            title = { Text(stringResource(R.string.stay_system)) },
+            text = { Text(stringResource(R.string.manual_only)) },
+            confirmButton = { TextButton(onClick = { guide = null }) { Text(stringResource(R.string.close)) } },
+            dismissButton = { TextButton(onClick = { guide = null; onNotes(active) }) { Text(stringResource(R.string.view_notes)) } },
         )
     }
     BackHandler {
@@ -132,8 +132,8 @@ internal fun SimpleHome(
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
-                ToolButton("Back to setup", Icons.AutoMirrored.Outlined.ArrowBack) { files = false }
-                SectionTitle("My downloads", Icons.Outlined.FolderOpen)
+                ToolButton(stringResource(R.string.back_setup), Icons.AutoMirrored.Outlined.ArrowBack) { files = false }
+                SectionTitle(stringResource(R.string.my_downloads), Icons.Outlined.FolderOpen)
             }
             items(downloads, key = { it.asset.archiveKey }) { file ->
                 val health = checks[file.asset.archiveKey]
@@ -143,10 +143,10 @@ internal fun SimpleHome(
                     CreatorMark(file.creator)
                     Column(Modifier.weight(1f)) {
                         Text(file.asset.name, style = type.titleSmall, color = OnSurface)
-                        Text(if (health?.problem == true) health.label else "${file.creator}  ·  ${file.verdict.label}",
+                        Text(if (health?.problem == true) stringResource(health.label) else "${file.creator}  ·  ${stringResource(file.verdict.label)}",
                             style = type.bodyMedium, color = if (health?.problem == true) Warning else Muted)
                     }
-                    Icon(Icons.AutoMirrored.Outlined.MenuBook, "Install guide", tint = Accent)
+                    Icon(Icons.AutoMirrored.Outlined.MenuBook, stringResource(R.string.install_guide), tint = Accent)
                 }
             }
         }
@@ -162,13 +162,13 @@ internal fun SimpleHome(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Outlined.Memory, null, tint = Accent, modifier = Modifier.size(21.dp))
-                    Text(detected.label, color = Accent, style = type.titleSmall)
+                    Text(detected.displayName(), color = Accent, style = type.titleSmall)
                 }
-                Text(if (step == 3) "Use your driver" else "Set up a driver", style = type.headlineMedium,
+                Text(if (step == 3) stringResource(R.string.use_driver) else stringResource(R.string.setup_driver), style = type.headlineMedium,
                     modifier = Modifier.semantics { heading() }, color = OnSurface)
                 if (canSuggest) {
                     if (wide) {
-                        listOf("Choose a folder", "Download a driver", "Use it in a game").forEachIndexed { i, label ->
+                        listOf(stringResource(R.string.choose_folder), stringResource(R.string.get_a_driver), stringResource(R.string.use_in_game)).forEachIndexed { i, label ->
                             val tint = if (i + 1 <= step) Accent else Muted
                             Row(Modifier.heightIn(min = 33.dp), verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -185,9 +185,9 @@ internal fun SimpleHome(
                     }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    ToolButton(previous.label, Icons.AutoMirrored.Outlined.ArrowBack, action = ::goBack)
+                    ToolButton(stringResource(previous.label), Icons.AutoMirrored.Outlined.ArrowBack, action = ::goBack)
                     if (downloads.isNotEmpty() && live == null) {
-                        ToolButton("My downloads · ${downloads.size}", Icons.Outlined.FolderOpen) { files = true }
+                        ToolButton(stringResource(R.string.downloads_count, downloads.size), Icons.Outlined.FolderOpen) { files = true }
                     }
                 }
             }
@@ -196,94 +196,96 @@ internal fun SimpleHome(
             Column(Modifier.fillMaxWidth().background(Panel, MaterialTheme.shapes.extraLarge)
                 .padding(if (short) 17.dp else 22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 when {
-                    live?.action == GuideAction.CHECKING || state.loadingState == LoadingState.IDLE || (loading && pick == null) -> {
-                        Text("Checking for a suitable driver…", style = type.titleMedium, color = OnSurface)
+                    screen == GuideAction.CHECKING -> {
+                        Text(if (entry != null && check == null) stringResource(R.string.finding_file) else stringResource(R.string.checking_setup), style = type.titleMedium, color = OnSurface)
                         LinearProgressIndicator(Modifier.fillMaxWidth())
                     }
                     hardware != SimpleAdvice.Hardware.SUPPORTED -> {
-                        Text("Keep the system driver", style = type.titleLarge, color = OnSurface)
-                        Text(if (hardware == SimpleAdvice.Hardware.UNSUPPORTED)
-                            "These drivers are for other graphics chips. Leave your emulator’s driver set to System or Default."
-                            else "We couldn’t identify a supported Adreno graphics chip. Leave your emulator on System or Default.",
+                        Text(stringResource(R.string.stay_system), style = type.titleLarge, color = OnSurface)
+                        Text(if (detected.mali)
+                            stringResource(R.string.other_family)
+                            else if (hardware == SimpleAdvice.Hardware.UNSUPPORTED)
+                                stringResource(R.string.no_gpu_suggestion)
+                            else stringResource(R.string.no_gpu_detected),
                             style = type.bodyLarge, color = Muted)
-                        ToolButton("Open settings", Icons.Outlined.Settings, action = onSettings)
+                        ToolButton(stringResource(R.string.open_settings), Icons.Outlined.Settings, action = onSettings)
                     }
                     screen == GuideAction.REVIEW_FOLDER && folder != null -> {
-                        Text("Download folder", style = type.titleLarge, color = OnSurface)
+                        Text(stringResource(R.string.folder), style = type.titleLarge, color = OnSurface)
                         Text(folder, style = type.titleMedium, color = Accent)
-                        Text("Changing folders only affects future downloads.", color = Muted, style = type.bodyMedium)
-                        PrimaryAction("Keep this folder", Icons.Outlined.Check, guided = live != null) {
+                        Text(stringResource(R.string.folder_future), color = Muted, style = type.bodyMedium)
+                        PrimaryAction(stringResource(R.string.keep_folder), Icons.Outlined.Check, guided = live != null) {
                             showReview(SimpleReview.DRIVER)
                         }
                         if (state.downloadingUrls.isEmpty()) {
-                            ToolButton("Change folder", Icons.Outlined.FolderOpen, action = onFolder)
-                        } else Text("Wait for downloads to finish before changing folders.", color = Muted)
+                            ToolButton(stringResource(R.string.change_folder), Icons.Outlined.FolderOpen, action = onFolder)
+                        } else Text(stringResource(R.string.wait_for_files), color = Muted)
                     }
-                    step == 1 -> FolderPrompt(onFolder, guided = live != null)
+                    step == 1 -> FolderPrompt(onFolder, guided = live != null, reconnect = folder != null)
                     pick == null -> {
                         val failed = state.sourceErrors.isNotEmpty() || state.loadingState == LoadingState.ERROR
-                        Text(if (failed) "Couldn’t check all creators" else "No clear match", style = type.titleLarge, color = OnSurface)
-                        Text(when {
-                            hasPrevious -> "You've seen all our suggestions. You can keep using the system driver."
-                            failed -> "Check your connection and try again. Your existing downloads are still available."
-                            enabled.isEmpty() -> "In Settings, switch to Advanced and turn on a creator under Drivers."
-                            else -> "We couldn’t find a stable match from your selected creators. Keep System or Default, or review other builds in Advanced."
+                        Text(if (failed) stringResource(R.string.check_creators_failed) else stringResource(R.string.no_match), style = type.titleLarge, color = OnSurface)
+                        Text(state.sourceErrors.commonQuota()?.text() ?: when {
+                            hasPrevious -> stringResource(R.string.seen_all)
+                            failed -> stringResource(R.string.check_connection)
+                            enabled.isEmpty() -> stringResource(R.string.enable_creator)
+                            else -> stringResource(R.string.no_stable_match)
                         }, color = Muted, style = type.bodyMedium)
-                        if (live != null) PrimaryAction("Check again", Icons.Outlined.Replay, action = live.retry)
-                        else if (skipped.isNotEmpty()) PrimaryAction("Start over", Icons.Outlined.Replay) { skipped = emptyList() }
-                        else if (failed) PrimaryAction("Try again", Icons.Outlined.Refresh, action = onRefresh)
-                        ToolButton("Open settings", Icons.Outlined.Settings, action = onSettings)
+                        if (live != null) PrimaryAction(stringResource(R.string.check_again), Icons.Outlined.Replay, action = live.retry)
+                        else if (skipped.isNotEmpty()) PrimaryAction(stringResource(R.string.start_over), Icons.Outlined.Replay) { skipped = emptyList() }
+                        else if (failed) PrimaryAction(stringResource(R.string.try_again), Icons.Outlined.Refresh, action = onRefresh)
+                        ToolButton(stringResource(R.string.open_settings), Icons.Outlined.Settings, action = onSettings)
                     }
                     else -> {
-                        if (live == null) Text("STEP $step OF 3", color = Accent, style = type.labelSmall,
+                        if (live == null) Text(stringResource(R.string.step_three, step), color = Accent, style = type.labelSmall,
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                         when {
                             busy -> {
                                 val bytes = state.downloadProgress[pick.asset.downloadUrl] ?: 0
-                                Text("Downloading your driver", style = type.titleLarge, color = OnSurface)
+                                Text(stringResource(R.string.downloading_driver), style = type.titleLarge, color = OnSurface)
                                 LinearProgressIndicator(progress = { (bytes.toFloat() / pick.asset.sizeBytes.coerceAtLeast(1)).coerceIn(0f,1f) },
                                     modifier = Modifier.fillMaxWidth())
-                                Text("${formatBytes(bytes)} of ${formatBytes(pick.asset.sizeBytes)}", color = Muted)
+                                Text(stringResource(R.string.progress_of, formatBytes(bytes), formatBytes(pick.asset.sizeBytes)), color = Muted)
                             }
                             entry != null && check == null -> {
-                                Text("Finding your saved file…", color = OnSurface)
+                                Text(stringResource(R.string.finding_file), color = OnSurface)
                                 LinearProgressIndicator(Modifier.fillMaxWidth())
                             }
                             step == 3 && entry != null -> {
-                                Text("Downloaded", style = type.headlineSmall, color = OnSurface)
+                                Text(stringResource(R.string.downloaded), style = type.headlineSmall, color = OnSurface)
                                 Text(entry.asset.name, color = Muted, style = type.bodyMedium)
-                                Text("Keep the file zipped. Your emulator installs it and lets you switch back.", style = type.bodyMedium, color = OnSurface)
-                                PrimaryAction("Show install steps", Icons.AutoMirrored.Outlined.MenuBook, guided = live != null) {
+                                Text(stringResource(R.string.keep_zipped), style = type.bodyMedium, color = OnSurface)
+                                PrimaryAction(stringResource(R.string.show_steps), Icons.AutoMirrored.Outlined.MenuBook, guided = live != null) {
                                     if (live != null) live.install() else guide = entry.asset.archiveKey
                                 }
-                                ToolButton("Try another driver", Icons.Outlined.Refresh, action = ::another)
+                                ToolButton(stringResource(R.string.try_another_driver), Icons.Outlined.Refresh, action = ::another)
                             }
                             else -> {
                                 Text(pick.asset.name, style = type.titleMedium, color = OnSurface)
                                 Text("${pick.release.sourceName}  ·  ${formatBytes(pick.asset.sizeBytes)}", color = Accent, style = type.labelLarge)
-                                Text(check?.takeIf { it.problem }?.label ?: pick.reason, style = type.bodyMedium,
+                                Text(check?.takeIf { it.problem }?.let { stringResource(it.label) } ?: pick.reason.text(), style = type.bodyMedium,
                                     color = if (check?.problem == true) Warning else Muted)
                                 if (screen == GuideAction.REVIEW_DRIVER) {
-                                    PrimaryAction("Use saved file", Icons.Outlined.Check, guided = live != null) {
+                                    PrimaryAction(stringResource(R.string.use_saved), Icons.Outlined.Check, guided = live != null) {
                                         showReview(null)
                                     }
                                 } else {
-                                    PrimaryAction(if (entry != null) "Download a new copy" else "Download driver",
+                                    PrimaryAction(if (entry != null) stringResource(R.string.new_copy) else stringResource(R.string.download_driver),
                                         Icons.Outlined.Download, guided = live != null) {
                                         showReview(null)
                                         (live?.download ?: onDownload)(pick)
                                     }
                                 }
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    ToolButton("Driver details", Icons.Outlined.Description) { onDetails(pick.release) }
-                                    ToolButton("Try another", Icons.Outlined.Refresh, action = ::another)
+                                    ToolButton(stringResource(R.string.driver_details), Icons.Outlined.Description) { onDetails(pick.release) }
+                                    ToolButton(stringResource(R.string.try_another), Icons.Outlined.Refresh, action = ::another)
                                 }
                             }
                         }
                     }
                 }
             }
-            if (state.autoUpdate) Text("Automatic downloads are on. Manage them in Settings → Downloads.",
+            if (state.autoUpdate) Text(stringResource(R.string.auto_enabled),
                 Modifier.padding(top = 8.dp), style = type.bodySmall, color = Muted)
         }
         val layout = Modifier.widthIn(max = 900.dp).fillMaxWidth().verticalScroll(scroll)
@@ -299,18 +301,19 @@ internal fun SimpleHome(
 }
 
 @Composable
-private fun FolderPrompt(onFolder: () -> Unit, guided: Boolean) {
-    Text("Where should we save it?", style = type.headlineSmall, color = OnSurface)
-    Text(if (guided) "A driver helps your emulator draw the game. We’ll save each download in its creator’s folder."
-        else "Open Documents, create a folder called Drivers, then tap Use this folder and Allow.",
+private fun FolderPrompt(onFolder: () -> Unit, guided: Boolean, reconnect: Boolean) {
+    Text(if (reconnect) stringResource(R.string.reconnect_folder) else stringResource(R.string.where_save), style = type.headlineSmall, color = OnSurface)
+    Text(if (reconnect) stringResource(R.string.previous_folder_failed)
+        else if (android.os.Build.VERSION.SDK_INT >= 29) stringResource(R.string.choose_downloads)
+        else stringResource(R.string.create_documents),
         style = type.bodyLarge, color = Muted)
-    PrimaryAction("Choose a folder", Icons.Outlined.CreateNewFolder, guided = guided, action = onFolder)
-    Text("If your game already runs well, keep the system driver.", color = Muted, style = type.bodySmall)
+    PrimaryAction(stringResource(R.string.choose_folder), Icons.Outlined.CreateNewFolder, guided = guided, action = onFolder)
+    Text(stringResource(R.string.runs_well), color = Muted, style = type.bodySmall)
 }
 
 @Composable
 internal fun PrimaryAction(label: String, icon: ImageVector, guided: Boolean = false, action: () -> Unit) {
-    Button(onClick = action, modifier = Modifier.fillMaxWidth().guideTarget(guided).heightIn(min = 52.dp), shape = MaterialTheme.shapes.medium) {
+    Button(onClick = action, modifier = Modifier.fillMaxWidth().focusOutline().guideTarget(guided).heightIn(min = 52.dp), shape = MaterialTheme.shapes.medium) {
         Icon(icon, null, Modifier.size(22.dp))
         Spacer(Modifier.width(10.dp))
         Text(label, style = type.titleSmall)

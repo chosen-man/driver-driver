@@ -13,9 +13,9 @@ class DriverLibrary(context: Context) {
     val entries = library.asStateFlow()
     private var cachedJson: String? = null
     @Volatile
-    private var readError: String? = null
+    private var readError: UiMessage? = null
 
-    fun error(): String? = readError
+    fun error(): UiMessage? = readError
 
     fun all(): List<SavedDriver> = synchronized(lock) {
         try {
@@ -25,7 +25,7 @@ class DriverLibrary(context: Context) {
             val decoded = (0 until rows.length()).map { decode(rows.getJSONObject(it)) }
             publish(raw, decoded)
         } catch (_: Exception) {
-            readError = "Saved driver notes could not be read. They have been left untouched."
+            readError = msg(R.string.notes_unreadable)
             cachedJson = null
             library.value = emptyList()
             emptyList()
@@ -41,21 +41,23 @@ class DriverLibrary(context: Context) {
 
     fun exportJson(): String = synchronized(lock) {
         val entries = all()
-        check(readError == null) { readError ?: "Saved driver notes could not be read." }
+        readError?.let { fail(it) }
         backup(entries)
     }
 
     fun importJson(value: String): Boolean = synchronized(lock) {
         val imported = importRows(value)
-        require(imported.isNotEmpty()) { "The backup is empty" }
+        if (imported.isEmpty()) fail(msg(R.string.backup_empty))
         val existing = all()
         val recoveringCorruptData = readError != null
-        if (recoveringCorruptData) check(prefs.edit().putString("recovery_"+System.currentTimeMillis(),prefs.getString("entries","")).commit())
+        if (recoveringCorruptData) {
+            val recovery = "recovery_" + System.currentTimeMillis()
+            if (!prefs.edit().putString(recovery, prefs.getString("entries", "")).commit())
+                fail(msg(R.string.save_import_failed))
+        }
         val merged = if (recoveringCorruptData) imported else mergeEntries(existing, imported)
         val raw = JSONArray(merged.map(::encode)).toString()
-        check(prefs.edit().putString("entries", raw).commit()) {
-            "Could not save the imported driver library"
-        }
+        if (!prefs.edit().putString("entries", raw).commit()) fail(msg(R.string.save_import_failed))
         publish(raw, merged)
         recoveringCorruptData
     }
@@ -64,37 +66,51 @@ class DriverLibrary(context: Context) {
         write(upsert(all(), entry, keepNotes))
     }
 
+    fun setPinned(entry: SavedDriver, pinned: Boolean) = synchronized(lock) {
+        val rows = all()
+        val current = rows.singleOrNull { it.asset.archiveKey == entry.asset.archiveKey }
+            ?: fail(msg(R.string.stale_entry))
+        write(rows.map { if (it == current) it.copy(pinned = pinned) else it })
+    }
+
+    fun undoForget(entry: SavedDriver) = synchronized(lock) {
+        val rows = all()
+        if (rows.any { it.asset.archiveKey == entry.asset.archiveKey ||
+            entry.documentUri != null && it.documentUri == entry.documentUri }) fail(msg(R.string.kept_newer))
+        write(rows + entry)
+    }
+
     fun relink(entry: SavedDriver, uri: String) = synchronized(lock) {
         val rows = all()
-        check(entry in rows && entry.checksum != null) { "Entry changed. Review your saved driver and try again." }
-        check(rows.none { it != entry && it.documentUri == uri }) { "This file is already linked to another driver." }
-        write(rows.map { if (it == entry) entry.copy(documentUri = uri, relinked = true) else it })
+        if (entry !in rows || entry.checksum == null) fail(msg(R.string.stale_entry))
+        if (rows.any { it != entry && it.documentUri == uri }) fail(msg(R.string.already_linked_elsewhere))
+        write(rows.map { if (it == entry) entry.copy(documentUri = uri, relinked = true, removedByUser = false) else it })
     }
 
     fun deleteArchive(entry: SavedDriver, delete: () -> Boolean) = synchronized(lock) {
         val rows = all()
         val uri = requireNotNull(entry.documentUri)
-        check(!entry.pinned && !entry.relinked && rows.singleOrNull { it.documentUri == uri } == entry) {
-            "File shared, pinned or changed. Refresh the library."
-        }
-        check(delete()) { "Could not delete this file" }
+        if (entry.pinned || entry.relinked || rows.singleOrNull { it.documentUri == uri } != entry)
+            fail(msg(R.string.delete_protected))
+        if (!delete()) fail(msg(R.string.delete_failed))
         try {
-            write(rows.map { if (it.documentUri == uri) it.copy(documentUri = null) else it })
+            write(rows.map { if (it.documentUri == uri) it.copy(documentUri = null, removedByUser = true) else it })
         } catch (_: Exception) {
-            error("File deleted. Couldn’t save the change to My drivers. Check available storage.")
+            fail(msg(R.string.deleted_not_recorded))
         }
     }
 
     fun forget(entry: SavedDriver) = synchronized(lock) {
         val rows = all()
-        check(!entry.pinned && entry in rows) { "Entry changed. Review it before trying again." }
+        if (entry.pinned || entry !in rows) fail(msg(R.string.stale_entry))
         write(rows - entry)
     }
 
     private fun write(entries: List<SavedDriver>) {
-        check(readError == null) { readError ?: "Saved driver notes could not be read." }
+        readError?.let { fail(it) }
+        // Check commit() so storage failures never get reported as successful saves.
         val raw = JSONArray(entries.map(::encode)).toString()
-        check(prefs.edit().putString("entries", raw).commit()) { "Could not save My drivers. Check available storage." }
+        if (!prefs.edit().putString("entries", raw).commit()) fail(msg(R.string.library_write_failed))
         publish(raw, entries)
     }
 
@@ -105,16 +121,14 @@ class DriverLibrary(context: Context) {
         private const val MAX_BACKUP_ENTRIES = 10_000
 
         internal fun backup(entries: List<SavedDriver>): String {
-            check(entries.isNotEmpty()) { "Save a driver before exporting your library." }
-            check(entries.size <= MAX_BACKUP_ENTRIES) { "This library exceeds the 10,000 driver restore limit. No backup written." }
+            if (entries.isEmpty()) fail(msg(R.string.export_empty))
+            if (entries.size > MAX_BACKUP_ENTRIES) fail(msg(R.string.over_driver_limit))
             val result = StringBuilder("{\"version\":1,\"entries\":[")
             entries.forEachIndexed { index, entry ->
                 // Document grants belong to this installation. Keep file paths out of exported notes.
                 val row = encode(entry.copy(documentUri = null, relinked = false)).toString()
                 if (index > 0) result.append(',')
-                check(row.length <= MAX_BACKUP_CHARS - result.length - 2) {
-                    "This library exceeds the 4 million character restore limit. No backup written."
-                }
+                if (row.length > MAX_BACKUP_CHARS - result.length - 2) fail(msg(R.string.over_text_limit))
                 result.append(row)
             }
             return result.append("]}").toString()
@@ -125,12 +139,11 @@ class DriverLibrary(context: Context) {
                 ?: return entries + entry
             val updated = when {
                 !keepNotes -> old.copy(game = entry.game, emulator = entry.emulator, notes = entry.notes,
-                    verdict = entry.verdict, results = entry.results, pinned = entry.pinned)
+                    verdict = entry.verdict, results = (old.results + entry.results).distinct())
                 entry.documentUri == null -> old
                 else -> {
-                    check(old.checksum == null || old.checksum.equals(entry.checksum, true)) {
-                        "File contents changed. Your original record was kept."
-                    }
+                    if (old.checksum != null && !old.checksum.equals(entry.checksum, true))
+                        fail(msg(R.string.original_kept))
                     entry.copy(game = old.game, emulator = old.emulator, notes = old.notes,
                         verdict = old.verdict, pinned = old.pinned, results = old.results)
                 }
@@ -141,25 +154,24 @@ class DriverLibrary(context: Context) {
         fun importRows(value:String):List<SavedDriver> = decodeExport(value).mapNotNull { row ->
             runCatching {
                 val a=row.asset
-                val url=java.net.URI(a.downloadUrl)
-                require(url.scheme=="https" && url.host=="github.com" && url.port == -1 && url.userInfo==null &&
-                    url.query==null && url.fragment==null && url.normalize()==url && url.path.matches(Regex("/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/releases/download/.+/.+")))
+                val repo = requireNotNull(a.repository())
                 require(a.id>0 && a.sizeBytes>0 && a.name.length in 1..255 && DriverCatalog.isDriverAsset(a.name))
                 require(a.downloadUrl.length<=1500 && (a.sha256==null || a.sha256.matches(Regex("[a-fA-F0-9]{64}"))))
                 require(row.game.length<=200 && row.emulator.length<=200 && row.notes.length<=4000)
                 require(row.results.all { it.game.length<=200 && it.emulator.length<=200 && it.notes.length<=4000 && it.gpu.length<=200 && it.date.length<=64 })
                 require(row.localSha256 == null || row.localSha256.matches(Regex("[a-fA-F0-9]{64}")))
-                row.copy(documentUri=null,relinked=false,creator=url.path.split('/')[1],releaseUrl="",releaseTitle=row.releaseTitle.take(240))
+                row.copy(documentUri = null, relinked = false, fromBackup = true,
+                    creator = repo.substringBefore('/'), releaseUrl = "", releaseTitle = row.releaseTitle.take(240))
             }.getOrNull()
         }.distinctBy { it.asset.archiveKey }
 
         fun decodeExport(value: String): List<SavedDriver> {
-            require(value.length <= MAX_BACKUP_CHARS) { "Backup exceeds 4 million characters" }
+            require(value.length <= MAX_BACKUP_CHARS)
             val root = value.trim().let { JSONObject(it) }
-            check(root.optInt("version") == 1) { "Unsupported driver library export version" }
+            if (root.optInt("version") != 1) fail(msg(R.string.backup_version))
             val entries = root.optJSONArray("entries")
-                ?: error("The selected file is not a Driver Driver library export")
-            require(entries.length() <= MAX_BACKUP_ENTRIES) { "Too many records to import" }
+                ?: fail(msg(R.string.invalid_library))
+            if (entries.length() > MAX_BACKUP_ENTRIES) fail(msg(R.string.too_many_records))
             return (0 until entries.length()).mapNotNull { runCatching { decode(entries.getJSONObject(it)) }.getOrNull() }
         }
 
@@ -175,6 +187,8 @@ class DriverLibrary(context: Context) {
             put("pinned",entry.pinned)
             put("localSha256", entry.localSha256)
             put("relinked", entry.relinked)
+            if (entry.fromBackup) put("fromBackup", true)
+            if (entry.removedByUser) put("removedByUser", true)
             put("results",JSONArray(entry.results.map { r -> JSONArray(listOf(r.game,r.emulator,r.gpu,r.verdict.name,r.notes,r.date)) }))
             put("creator", entry.creator); put("title", entry.releaseTitle); put("releaseUrl", entry.releaseUrl)
             put("uri", entry.documentUri); put("savedAt", entry.savedAt); put("game", entry.game)
@@ -203,6 +217,9 @@ class DriverLibrary(context: Context) {
                 }}.orEmpty(),
                 json.optString("localSha256").takeIf { it.isNotBlank() && it != "null" },
                 json.optBoolean("relinked"),
+                json.optBoolean("removedByUser"),
+                // Prior versions also stripped releaseUrl on restore.
+                json.optBoolean("fromBackup", json.optBoolean("relinked") && json.optString("releaseUrl").isBlank()),
             )
             if(!json.has("results") && (record.game.isNotBlank() || record.notes.isNotBlank() || record.emulator.isNotBlank() || record.verdict!=DriverVerdict.UNTESTED))
                 return record.copy(results=listOf(GameResult(record.game,record.emulator,"Legacy",record.verdict,record.notes,record.savedAt)))

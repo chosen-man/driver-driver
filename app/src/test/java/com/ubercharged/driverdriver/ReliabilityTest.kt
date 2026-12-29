@@ -55,7 +55,7 @@ class ReliabilityTest {
         val other = release.copy(sourceRepo = "two/repo")
         val refreshed = other.copy(tag = "v2", publishedAt = "2026-12-12")
         val enabled = setOf(release.sourceRepo, other.sourceRepo)
-        val snapshot = CatalogSnapshot(releases = listOf(refreshed), failures = mapOf(release.sourceRepo to "Offline"))
+        val snapshot = CatalogSnapshot(releases = listOf(refreshed), failures = mapOf(release.sourceRepo to Problem(msg(R.string.network_unavailable))))
         assertEquals(listOf(refreshed, release), DriverCatalog.mergeReleases(
             listOf(release, other, release.copy(sourceRepo = "disabled/repo")), snapshot, enabled, enabled
         ))
@@ -84,5 +84,25 @@ class ReliabilityTest {
             DownloadTransfer.copy(ByteArrayInputStream(ByteArray(70000)), output, 65536, { false }, {})
         }
         assertEquals(65536, output.size())
+    }
+
+    @Test fun staleTestEditorCannotUnpinOrDiscardAnAlreadySavedResult() {
+        val pinned = saved.copy(results = listOf(ok), pinned = true, documentUri = "content://file")
+        val edit = saved.copy(verdict = issue.verdict, notes = "New test", results = listOf(issue))
+        val combined = DriverLibrary.upsert(listOf(pinned), edit, false).single()
+        assertTrue(combined.pinned)
+        assertEquals(pinned.documentUri, combined.documentUri)
+        assertEquals(listOf(ok, issue), combined.results)
+        assertEquals("New test", combined.notes)
+        assertEquals(combined, DriverLibrary.upsert(listOf(combined), edit, false).single())
+    }
+
+    @Test fun onlyAppMessagesReachTheUserEvenWhenAProviderLeaksPrivateDetails() {
+        val provider = SecurityException("content://provider/private")
+        assertEquals(msg(R.string.choose_writable), provider.userMessage(R.string.choose_writable))
+        assertEquals(msg(R.string.operation_failed), IllegalArgumentException("garbled response").userMessage())
+        assertEquals(msg(R.string.storage_full), java.io.IOException("ENOSPC /data/private").userMessage())
+        assertEquals(msg(R.string.checksum_changed), AppFailure(Problem(msg(R.string.checksum_changed))).userMessage())
+        assertEquals(msg(R.string.network_unavailable), java.net.UnknownHostException("url").userMessage())
     }
 }

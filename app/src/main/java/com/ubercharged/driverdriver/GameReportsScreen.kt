@@ -1,6 +1,7 @@
 package com.ubercharged.driverdriver
 
 import androidx.core.content.edit
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
@@ -37,19 +38,41 @@ class GameSession : androidx.lifecycle.ViewModel() {
     val selected = mutableStateOf<CommunityGame?>(null)
     val reports = mutableStateOf<List<CommunityReport>>(emptyList())
     val details = mutableStateOf<Map<String, CommunityReport>>(emptyMap())
-    val page = mutableStateOf(1)
-    val total = mutableStateOf(0)
+    val page = mutableIntStateOf(1)
+    val total = mutableIntStateOf(0)
     val more = mutableStateOf(false)
     val searched = mutableStateOf(false)
     val sameGpu = mutableStateOf(false)
     var backup: String? = null
     val draft = mutableStateOf<SavedDriver?>(null)
-    val list = androidx.compose.foundation.lazy.LazyListState()
+    val gamesList = androidx.compose.foundation.lazy.LazyListState()
+    val reportsList = androidx.compose.foundation.lazy.LazyListState()
+    val isShared: Boolean get() = selected.value?.id == ""
+
+    fun showShared(report: CommunityReport) {
+        selected.value = CommunityGame("", report.gameTitle, "", 1)
+        sameGpu.value = false
+        reports.value = listOf(report)
+        details.value = mapOf(report.id to report)
+        more.value = false
+        page.intValue = 1
+        total.intValue = 1
+        reportsList.requestScrollToItem(0)
+    }
+
+    fun closeShared() {
+        if (!isShared) return
+        selected.value = null
+        reports.value = emptyList()
+        details.value = emptyMap()
+        total.intValue = 0
+    }
 }
 
 @Composable
-fun GameReportsScreen(session: GameSession, library: List<SavedDriver>, onRestore: (SavedDriver) -> Unit, gpu: String, releases: List<DriverRelease>, onSave:(String,String,DriverRelease,DriverAsset)->Unit, onDownload: (DriverRelease, DriverAsset) -> Unit) {
+fun GameReportsScreen(session: GameSession, library: List<SavedDriver>, onRestore: (SavedDriver) -> Unit, gpu: String, releases: List<DriverRelease>, onSave:(String,String,DriverRelease,DriverAsset)->Unit, onDownload: (DriverRelease, DriverAsset) -> Unit, readOnly: Boolean = false) {
     val context = LocalContext.current
+    val offline = stringResource(R.string.emuready_offline)
     val scope = rememberCoroutineScope()
     val client = remember { EmuReadyClient() }
     var query by session.query
@@ -61,25 +84,34 @@ fun GameReportsScreen(session: GameSession, library: List<SavedDriver>, onRestor
     var total by session.total
     var more by session.more
     var busy by remember { mutableStateOf(false) }
-    androidx.activity.compose.BackHandler(selected!=null) { if(!busy) selected=null }
     var searched by session.searched
     var error by remember { mutableStateOf<String?>(null) }
     var sameGpu by session.sameGpu
+    var pending by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    fun toGames() {
+        pending?.cancel()
+        if (session.isShared) session.closeShared() else selected = null
+        error = null
+    }
+    androidx.activity.compose.BackHandler(selected != null && !readOnly, onBack = ::toGames)
     fun request(work: suspend () -> Unit) {
         if (busy) return
         busy = true; error = null
-        scope.launch {
+        pending = scope.launch {
             try { work() } catch (cancelled: CancellationException) { throw cancelled }
-            catch (failure: Exception) { error = failure.message ?: "Could not reach EmuReady" }
+            catch (failure: AppFailure) { error = context.render(failure.problem.message) }
+            catch (_: Exception) { error = offline }
             finally { busy = false }
         }
     }
     fun open(url: String) = context.openWebLink(url)
-    LaunchedEffect(gpu) { if (!gpu.startsWith("Adreno ")) sameGpu = false }
-    val setups = remember(library,selected,gpu) { workingSetups(library,selected?.title.orEmpty(),gpu) }
-    val matchingReports = remember(reports, sameGpu, gpu) {
-        reports.filter { !sameGpu || it.gpu.equals(gpu, true) }
-            .sortedWith(compareByDescending<CommunityReport> { it.gpu.equals(gpu, true) }.thenByDescending { it.date })
+    val identified = remember(gpu) { reportGpuKey(gpu) != null }
+    LaunchedEffect(identified) { if (!identified) sameGpu = false }
+    val setups = remember(library, selected, gpu, readOnly) {
+        if (readOnly || !identified) emptyList() else workingSetups(library, selected?.title.orEmpty(), gpu)
+    }
+    val matchingReports = remember(reports, details, sameGpu, gpu, readOnly) {
+        reportsForGpu(reports, details, gpu, sameGpu && !readOnly)
     }
     val testedGames = remember(library) { recentlyTestedGames(library) }
     val focus = LocalFocusManager.current
@@ -103,153 +135,176 @@ fun GameReportsScreen(session: GameSession, library: List<SavedDriver>, onRestor
         }
     }
     val game = selected
-    LazyColumn(Modifier.fillMaxSize(), state = session.list, contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        if (game == null) {
-            item {
-                Column(Modifier.fillMaxWidth().background(Panel, MaterialTheme.shapes.large).padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    BoxWithConstraints(Modifier.fillMaxWidth()) {
-                        val wide = maxWidth >= 470.dp * LocalDensity.current.fontScale
-                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            if (!wide && !searched && testedGames.isEmpty()) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Handheld() }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    Text("Game compatibility", style = type.headlineMedium, color = OnSurface)
-                                    Text("See which drivers and emulator settings other players tried.",
-                                        style = type.bodyMedium, color = Muted)
+    val list = if (game == null) session.gamesList else session.reportsList
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            if (game == null) {
+                item {
+                    Column(Modifier.fillMaxWidth().background(Panel, MaterialTheme.shapes.large).padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        BoxWithConstraints(Modifier.fillMaxWidth()) {
+                            val wide = maxWidth >= 470.dp * LocalDensity.current.fontScale
+                            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                if (!wide && !searched && testedGames.isEmpty()) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Handheld() }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        Text(stringResource(R.string.game_compatibility), style = type.headlineMedium, color = OnSurface)
+                                        Text(stringResource(R.string.games_intro),
+                                            style = type.bodyMedium, color = Muted)
+                                    }
+                                    if (wide) Handheld()
                                 }
-                                if (wide) Handheld()
-                            }
-                            val submit = @Composable { modifier: Modifier ->
-                                Button(onClick = ::findGames, modifier = modifier.heightIn(min = 48.dp),
-                                    enabled = !busy && query.trim().length >= 2) { Text("Find games") }
-                            }
-                            if (wide) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    SearchField(query, ::editSearch, "Search by game title", Modifier.weight(1f), ::findGames)
-                                    submit(Modifier)
+                                val submit = @Composable { modifier: Modifier ->
+                                    Button(onClick = ::findGames, modifier = modifier.heightIn(min = 48.dp),
+                                        enabled = !busy && query.trim().length >= 2) { Text(stringResource(R.string.find_games)) }
                                 }
-                            } else {
-                                SearchField(query, ::editSearch, "Search by game title", Modifier.fillMaxWidth(), ::findGames)
-                                submit(Modifier.fillMaxWidth())
-                            }
-                            Text("Searching sends the title to EmuReady. Your notes stay on this device.", style = type.bodySmall, color = Muted)
-                        }
-                    }
-                    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                }
-            }
-            if (!searched && testedGames.isNotEmpty()) item {
-                SectionTitle("Recently tested", Icons.Outlined.History)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    testedGames.forEach { title ->
-                        AssistChip(onClick = { editSearch(title) }, label = { Text(title) })
-                    }
-                }
-            }
-            item {
-                val bookmarks = remember { context.getSharedPreferences("reports", 0).all }
-                    .filterValues { it.toString().contains(query, true) }
-                if (bookmarks.isNotEmpty()) {
-                    SectionTitle("Saved reports", Icons.Outlined.Bookmarks)
-                    bookmarks.forEach { (id, label) ->
-                        ToolButton(label.toString(), Icons.AutoMirrored.Outlined.OpenInNew) {
-                            open("https://www.emuready.com/listings/$id")
-                        }
-                    }
-                }
-                if (!searched) ToolButton("About EmuReady", Icons.AutoMirrored.Outlined.OpenInNew) {
-                    open("https://www.emuready.com")
-                }
-            }
-            if (searched && games.isEmpty() && !busy) item { Text("No games found. Try a shorter title or a different spelling.") }
-            items(games, key = { it.id }) { game ->
-                Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text(game.title, style = type.titleLarge)
-                        Text("${game.system} · ${game.reports} reports", color = Muted, style = type.bodyMedium)
-                        TextButton(enabled = !busy, onClick = { request {
-                            val result = withContext(Dispatchers.IO) { client.reports(game.id) }
-                            session.list.scrollToItem(0); selected = game; reports = result.rows; total=result.total; more=result.more; page=1; details = emptyMap()
-                        } }) { Text("View reports") }
-                    }
-                }
-            }
-        } else {
-            item {
-                TextButton(enabled = !busy, onClick = { selected = null }) { Text("Back to games") }
-                if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                error?.let { Text(it,color=MaterialTheme.colorScheme.error) }
-                Text(game.title, style = type.headlineSmall)
-                Row(Modifier.toggleable(sameGpu, enabled = gpu.startsWith("Adreno "), role = Role.Checkbox) {
-                    sameGpu = it
-                }, verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(sameGpu, null, enabled = gpu.startsWith("Adreno "), modifier = Modifier.padding(12.dp))
-                    Text("Same GPU only ($gpu)", style = type.labelLarge)
-                }
-                Text("${reports.size} of $total loaded • ${matchingReports.size} shown. Same-GPU results appear first. Check the device, Android version and emulator settings too.", fontSize = 12.sp)
-            }
-            items(setups, key={ "local:"+it.entry.asset.archiveKey+":"+it.result.emulator }) { setup ->
-                OutlinedCard(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text("Your last working driver • "+setup.result.emulator, fontWeight=FontWeight.Bold)
-                        Text(setup.entry.asset.name)
-                        Text(setup.result.gpu+" • "+setup.result.date.take(10), fontSize=12.sp)
-                        TextButton(onClick={onRestore(setup.entry)}) {
-                            Text(if(setup.entry.documentUri!=null) "Share working archive" else "Download working archive")
-                        }
-                    }
-                }
-            }
-            if(more) item { OutlinedButton(enabled=!busy,onClick={ request {
-                val id = game.id
-                val result=withContext(Dispatchers.IO) { client.reports(id,page+1) }
-                reports=(reports+result.rows).distinctBy { it.id }
-                page++; more=result.more; total=result.total
-            } }) { Text("Load more reports") } }
-            if (matchingReports.isEmpty()) item { Text("No matching reports returned. Try turning off Same GPU only or check EmuReady for more reports.") }
-            items(matchingReports, key = { it.id }) { summary ->
-                val report = details[summary.id] ?: summary
-                Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(report.device.ifBlank { "Device unspecified" }, style = type.titleLarge)
-                        Text(listOf(report.gpu.ifBlank { "GPU unspecified" }, report.emulator)
-                            .filter(String::isNotBlank).joinToString(" • "), style = type.bodyMedium, color = Muted)
-                        Text(listOf(report.performance.ifBlank { "No rating" }, report.date.take(10))
-                            .filter(String::isNotBlank).joinToString(" • "), color = Accent, style = type.labelLarge)
-                        Text("By ${report.author.ifBlank { "EmuReady contributor" }}", fontSize = 12.sp)
-                        if (report.notes.isNotBlank()) Text(report.notes.take(3000))
-                        val bookmarks = remember { context.getSharedPreferences("reports", 0) }
-                        var saved by remember(report.id) { mutableStateOf(bookmarks.contains(report.id)) }
-                        TextButton(onClick={
-                            saved = !saved
-                            bookmarks.edit {
-                                if (saved) putString(report.id, listOf(game.title, report.emulator, report.gpu)
-                                    .filter(String::isNotBlank).joinToString(" • "))
-                                else remove(report.id)
-                            }
-                        }) { Text(if(saved) "Remove saved report" else "Save report for this game") }
-                        if (report.id !in details) TextButton(enabled = !busy, onClick = { request {
-                            val detail = withContext(Dispatchers.IO) { client.detail(report.id) }
-                            details = details + (report.id to detail)
-                        } }) { Text("Load driver & settings") }
-                        else {
-                            report.fields.forEach { (label, value) -> Text("$label: ${value.substringBefore("|||").take(1000)}", fontSize = 12.sp) }
-                            val matches = remember(report.driver, releases) { EmuReadyClient.matchingAssets(report.driver, releases) }
-                            if (matches.isEmpty()) Text("No unique driver archive match in the loaded GitHub releases. Check the original report or load older releases.", fontSize = 12.sp)
-                            matches.forEach { (release, asset) ->
-                                Text("Exact filename match from ${release.sourceName}${if (release.prerelease) " (prerelease)" else ""}. Review the source before downloading.", fontSize = 12.sp)
-                                TextButton(onClick={ onSave(game.title, report.emulator, release, asset) }) { Text("Save for this game") }
-                                OutlinedButton(onClick = { onDownload(release, asset) }) { Text("Download ${asset.name}") }
+                                if (wide) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        SearchField(query, ::editSearch, stringResource(R.string.search_games), Modifier.weight(1f), ::findGames)
+                                        submit(Modifier)
+                                    }
+                                } else {
+                                    SearchField(query, ::editSearch, stringResource(R.string.search_games), Modifier.fillMaxWidth(), ::findGames)
+                                    submit(Modifier.fillMaxWidth())
+                                }
+                                Text(stringResource(R.string.search_privacy), style = type.bodySmall, color = Muted)
                             }
                         }
-                        ToolButton("Original report on EmuReady", Icons.AutoMirrored.Outlined.OpenInNew) { open(report.url) }
+                        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    }
+                }
+                if (!searched && testedGames.isNotEmpty()) item {
+                    SectionTitle(stringResource(R.string.recent_games), Icons.Outlined.History)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        testedGames.forEach { title ->
+                            AssistChip(onClick = { editSearch(title) }, label = { Text(title) })
+                        }
+                    }
+                }
+                item {
+                    val bookmarks = remember { context.getSharedPreferences("reports", 0).all }
+                        .filterValues { it.toString().contains(query, true) }
+                    if (bookmarks.isNotEmpty()) {
+                        SectionTitle(stringResource(R.string.saved_reports), Icons.Outlined.Bookmarks)
+                        bookmarks.forEach { (id, label) ->
+                            ToolButton(label.toString(), Icons.AutoMirrored.Outlined.OpenInNew) {
+                                open("https://www.emuready.com/listings/$id")
+                            }
+                        }
+                    }
+                    if (!searched) ToolButton(stringResource(R.string.about_emuready), Icons.AutoMirrored.Outlined.OpenInNew) {
+                        open("https://www.emuready.com")
+                    }
+                }
+                if (searched && games.isEmpty() && !busy) item { Text(stringResource(R.string.no_games)) }
+                items(games, key = { it.id }) { game ->
+                    Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)) {
+                        Column(Modifier.padding(16.dp)) {
+                            Text(game.title, style = type.titleLarge)
+                            Text(stringResource(R.string.reports_count, game.system, game.reports).removePrefix(" · "), color = Muted, style = type.bodyMedium)
+                            TextButton(enabled = !busy, onClick = { request {
+                                val result = withContext(Dispatchers.IO) { client.reports(game.id) }
+                                session.reportsList.requestScrollToItem(0)
+                                selected = game
+                                reports = result.rows
+                                total = result.total
+                                more = result.more
+                                page = 1
+                                details = emptyMap()
+                            } }) { Text(stringResource(R.string.view_reports)) }
+                        }
+                    }
+                }
+            } else {
+                item {
+                    if (!readOnly) TextButton(onClick = ::toGames) { Text(stringResource(R.string.back_games)) }
+                    if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    error?.let { Text(it,color=MaterialTheme.colorScheme.error) }
+                    Text(game.title.ifBlank { stringResource(R.string.shared_report) }, style = type.headlineSmall)
+                    if (readOnly) {
+                        Text(stringResource(R.string.report_read_only),
+                            color = Muted, style = type.bodyMedium)
+                    } else {
+                        if (identified && !session.isShared) Row(Modifier.focusOutline().toggleable(sameGpu, role = Role.Checkbox) {
+                            sameGpu = it
+                        }, verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(sameGpu, null, modifier = Modifier.padding(12.dp))
+                            Text(stringResource(R.string.same_gpu, gpu), style = type.labelLarge)
+                        }
+                        Text(stringResource(R.string.reports_loaded, reports.size, total, matchingReports.size) + " " +
+                            if (identified && !session.isShared) stringResource(R.string.same_gpu_first)
+                            else stringResource(R.string.compare_gpu),
+                            style = type.bodySmall, color = Muted)
+                    }
+                }
+                items(setups, key={ "local:"+it.entry.asset.archiveKey+":"+it.result.emulator }) { setup ->
+                    OutlinedCard(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text(listOf(stringResource(R.string.working_driver), setup.result.emulator)
+                                .filter(String::isNotBlank).joinToString(" · "), fontWeight = FontWeight.Bold)
+                            Text(setup.entry.asset.name)
+                            Text(context.displayGpu(setup.result.gpu) + " • " + formatDate(setup.result.date), fontSize = 12.sp)
+                            TextButton(onClick={onRestore(setup.entry)}) {
+                                Text(if(setup.entry.documentUri!=null) stringResource(R.string.share_working) else stringResource(R.string.download_working))
+                            }
+                        }
+                    }
+                }
+                if(more) item { OutlinedButton(enabled=!busy,onClick={ request {
+                    val id = game.id
+                    val result=withContext(Dispatchers.IO) { client.reports(id,page+1) }
+                    reports=(reports+result.rows).distinctBy { it.id }
+                    page++; more=result.more; total=result.total
+                } }) { Text(stringResource(R.string.more_reports)) } }
+                if (matchingReports.isEmpty()) item {
+                    Text(if (sameGpu && identified) stringResource(R.string.no_report_gpu)
+                         else stringResource(R.string.no_reports))
+                }
+                items(matchingReports, key = { it.id }) { report ->
+                    Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(report.device.ifBlank { stringResource(R.string.unspecified_device) }, style = type.titleLarge)
+                            Text(listOf(report.gpu.ifBlank { stringResource(R.string.unspecified_gpu) }, report.emulator)
+                                .filter(String::isNotBlank).joinToString(" • "), style = type.bodyMedium, color = Muted)
+                            Text(listOf(report.performance.ifBlank { stringResource(R.string.no_rating) }, formatDate(report.date))
+                                .filter(String::isNotBlank).joinToString(" • "), color = Accent, style = type.labelLarge)
+                            Text(stringResource(R.string.report_author, report.author.ifBlank { stringResource(R.string.report_contributor) }), fontSize = 12.sp)
+                            if (report.notes.isNotBlank()) Text(report.notes.take(3000))
+                            val bookmarks = remember { context.getSharedPreferences("reports", 0) }
+                            var saved by remember(report.id) { mutableStateOf(bookmarks.contains(report.id)) }
+                            if (!readOnly) TextButton(onClick={
+                                saved = !saved
+                                bookmarks.edit {
+                                    if (saved) putString(report.id, listOf(game.title, report.device, report.emulator, report.gpu)
+                                        .filter(String::isNotBlank).joinToString(" • "))
+                                    else remove(report.id)
+                                }
+                            }) { Text(if(saved) stringResource(R.string.remove_report) else stringResource(R.string.save_report)) }
+                            if (report.id !in details) TextButton(enabled = !busy, onClick = { request {
+                                val detail = withContext(Dispatchers.IO) { client.detail(report.id) }
+                                details = details + (report.id to detail)
+                            } }) { Text(stringResource(R.string.report_details)) }
+                            else {
+                                report.fields.forEach { (label, value) -> Text("$label: ${value.substringBefore("|||").take(1000)}", fontSize = 12.sp) }
+                                if (!readOnly) {
+                                    val matches = remember(report.driver, releases) { EmuReadyClient.matchingAssets(report.driver, releases) }
+                                    if (matches.isEmpty()) Text(stringResource(R.string.no_report_file), fontSize = 12.sp)
+                                    matches.forEach { (release, asset) ->
+                                        Text(stringResource(R.string.report_file, release.sourceName, if (release.prerelease) " (${stringResource(R.string.prerelease)})" else ""), fontSize = 12.sp)
+                                        TextButton(onClick={ onSave(game.title, report.emulator, release, asset) }) { Text(stringResource(R.string.save_for_game)) }
+                                        OutlinedButton(onClick = { onDownload(release, asset) }) { Text(stringResource(R.string.download_named, asset.name)) }
+                                    }
+                                }
+                            }
+                            ToolButton(stringResource(R.string.original_report), Icons.AutoMirrored.Outlined.OpenInNew) { open(report.url) }
+                        }
                     }
                 }
             }
         }
+        VisibleScrollIndicator(list, Modifier.align(Alignment.CenterEnd))
     }
 }
 

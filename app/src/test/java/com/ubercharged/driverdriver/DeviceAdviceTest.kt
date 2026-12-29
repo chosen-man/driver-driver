@@ -36,7 +36,7 @@ class DeviceAdviceTest {
         val onlyBase = DeviceAdvisor.eligible(listOf(mixed), rp6, true, true, true, filter = Match.UNKNOWN).single()
         val advice = DeviceAdvisor.advice(onlyBase, onlyBase.assets.single(), rp6)
         assertEquals(Match.UNKNOWN, advice.match)
-        assertTrue(advice.reason.contains("several files"))
+        assertEquals(R.string.several_files, advice.reason.id)
         assertTrue(DeviceAdvisor.eligible(listOf(onlyBase), gen8, true, true, true, unattended = true).isEmpty())
     }
 
@@ -62,5 +62,31 @@ class DeviceAdviceTest {
         assertEquals(Match.EXPERIMENTAL, DeviceAdvisor.match(duoOnly, file("Turnip-Duo-exp.zip"), duo))
         val faux = release("A8xx.zip").copy(sourceRepo = DriverCatalog.FAUX)
         assertEquals(Match.MISMATCH, DeviceAdvisor.match(faux, faux.assets.single(), rp6))
+    }
+
+    @Test fun quickMatchesKeepOnlyNamedTargetsWithinTheCurrentResults() {
+        val mixed = release("turnip-A740.zip", "turnip-A722.zip", "driver.zip", "turnip-gen7-preview.zip")
+        val unified = release("turnip-unified.zip", "A7XX.zip").copy(tag = "v0")
+        val list = DeviceAdvisor.gpuMatches(listOf(mixed, unified, release("not-sure.zip")), rp6)
+        assertEquals(listOf("turnip-A740.zip", "turnip-unified.zip", "A7XX.zip"), list.flatMap { it.assets }.map { it.name })
+        assertEquals(4, list.first().originalAssetCount)
+        assertTrue(DeviceAdvisor.gpuMatches(listOf(mixed), DeviceProfile("GPU unknown", null)).isEmpty())
+        assertTrue(DeviceAdvisor.gpuMatches(listOf(unified), DeviceProfile("Mali-G78", null)).isEmpty())
+    }
+
+    @Test fun searchAndQuickMatchesOnlyUseTheVisibleReleaseFromEachSource() {
+        val mixed = release("Unclear.zip", "Turnip-A722.zip").copy(tag = "v2")
+        val older = release("Turnip-A740.zip", "Turnip-A722.zip")
+        val next = release("Turnip_Unified.zip").copy(sourceRepo = "two/r", title = "Universal")
+        val index = DeviceAdvisor.Catalog(listOf(mixed, older, next), rp6, sdk = 35)
+        val newest = index.select(stable = true, recommended = true, latest = true)
+        assertEquals(listOf("v2", "v1"), newest.releases.map { it.tag })
+        assertEquals(listOf(next), newest.matches)
+        val search = index.select(true, true, true, query = "740")
+        assertEquals("Turnip-A740.zip", search.matches.single().assets.single().name)
+        assertEquals(2, search.matches.single().originalAssetCount)
+        assertEquals(search.releases, search.matches)
+        assertEquals(search, index.select(true, true, true, filter = Match.EXACT))
+        assertTrue(index.select(true, false, false, filter = Match.MISMATCH).matches.isEmpty())
     }
 }

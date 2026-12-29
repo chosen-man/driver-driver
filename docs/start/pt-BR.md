@@ -2,11 +2,11 @@
 
 [English](en.md) · [Español](es.md) · **Português (Brasil)** · [Français](fr.md) · [Deutsch](de.md) · [Italiano](it.md) · [日本語](ja.md) · [简体中文](zh-Hans.md) · [한국어](ko.md) · [Bahasa Indonesia](id.md) · [Русский](ru.md)
 
-Encontre drivers de GPU para o seu emulador, acompanhe os criadores no GitHub e anote qual versão funcionou em cada jogo.
+Encontre drivers de GPU para o seu emulador, acompanhe os criadores no GitHub e anote qual versão funcionou em cada jogo. Dá para usar no celular, tablet, console portátil ou Android TV com um emulador compatível.
 
-**[Baixar o APK mais recente](https://github.com/chosen-man/driver-driver/releases/latest)** · [GitHub](../../README.md) · [v0.9.3](https://github.com/chosen-man/driver-driver/releases/tag/v0.9.3)
+**[Baixar o APK mais recente](https://github.com/chosen-man/driver-driver/releases/latest)** · [GitHub](../../README.md) · [v0.9.4](https://github.com/chosen-man/driver-driver/releases/tag/v0.9.4)
 
-> Os menus da versão 0.9.3 estão em inglês. O APK instala o Driver Driver. O ZIP ou ADPKG é o arquivo que você escolhe no emulador.
+> O APK instala o Driver Driver. O ZIP ou ADPKG é o arquivo que você escolhe no emulador.
 
 ## Preciso trocar o driver?
 
@@ -15,27 +15,27 @@ Se o jogo já roda bem e a imagem está boa, mantenha o driver do sistema. Se fa
 ## Teste com um jogo
 
 1. Na seção **Assets** do GitHub, instale o arquivo **.apk**. O app exige Android 8 ou superior. Alguns drivers exigem uma versão mais nova. Você não precisa de root nem de conta no GitHub.
-2. Escolha **Simple** se for seu primeiro driver ou **Advanced** para comparar versões. O passo a passo usa os próprios botões do app. Toque em **Skip** para sair quando quiser.
+2. Toque no globo para escolher o idioma. Se for a primeira vez, escolha <strong>Simples</strong>. Para comparar versões e acompanhar criadores, use <strong>Avançado</strong>. Para trocar o idioma depois, acesse <strong>Configurações → Aparência → Idioma</strong>.
 
-<img src="../screenshots/guide/modes.png" alt="Escolha Simple ou Advanced" width="640">
+<img src="images/pt-BR-mode.png" alt="Escolha do modo no celular" width="210">
 
-3. Toque em **Choose a folder**. No seletor do Android, crie uma pasta chamada **Drivers** em Documentos. Abra a pasta e confirme em **Usar esta pasta** e **Permitir**.
+3. Escolha uma pasta que você consiga abrir no emulador. A partir do Android 10, <strong>Downloads → Driver Driver</strong> separa os arquivos por criador. Se o Android permitir, você também pode criar uma pasta em Documentos.
 4. Confira a GPU e leia as notas do criador. Se estiver em dúvida, mantenha o driver do sistema. Se for compatível, baixe um arquivo ZIP ou ADPKG e não descompacte.
 
-<img src="../screenshots/guide/simple-start.png" alt="Escolha a pasta para os arquivos de driver" width="640">
+<img src="images/pt-BR-home.png" alt="Versões filtradas por GPU em um console portátil" width="710">
 
 ## Teste um driver e volte ao anterior se precisar
 
-Quando terminar de baixar, toque em **Show install steps**. No modo avançado, abra **My drivers → Install guide**. Anote o driver atual. Nas configurações gráficas do jogo dentro do emulador, procure **Driver da GPU** ou **Driver manager**. Importe e selecione o arquivo. Reinicie o jogo e teste a mesma cena.
+Quando terminar de baixar, toque em <strong>Ver como instalar</strong>. No modo avançado, abra <strong>Meus drivers → Guia de instalação</strong>. Anote o driver atual. Nas configurações gráficas do jogo dentro do emulador, procure **Driver da GPU** ou **Driver manager**. Importe e selecione o arquivo. Reinicie o jogo e teste a mesma cena.
 
-<img src="../screenshots/guide/install.png" alt="Confira a pasta e o nome do arquivo antes de abrir o emulador" width="640">
+<img src="images/pt-BR-install.png" alt="Confira a pasta e o nome do arquivo antes de abrir o emulador" width="710">
 
 Se piorar, feche o jogo, escolha **Sistema**, **Padrão** ou o último driver que funcionou e abra o jogo de novo. O driver do Android continua intacto.
 
-<img src="../screenshots/guide/switch-back.png" alt="Volte ao último driver que funcionou" width="640">
+<img src="images/pt-BR-recover.png" alt="Volte ao último driver que funcionou" width="710">
 
 ## Acompanhe um criador
 
-No modo **Advanced**, conclua o passo a passo ou toque em **Skip**. Abra **Drivers → Creators → Add own** e toque em **Continue** se aparecer. Cole o link do repositório público do GitHub ou digite `autor/repositório` e toque em **Add source**. Procure os drivers em **Releases**. Evite os arquivos de código-fonte gerados pelo GitHub.
+No modo <strong>Avançado</strong>, conclua o passo a passo ou toque em <strong>Pular</strong>. Abra <strong>Drivers → Criadores → Adicionar</strong> e toque em <strong>Continuar</strong> se aparecer. Cole o link do repositório público do GitHub ou digite `autor/repositório` e toque em <strong>Adicionar fonte</strong>. Procure os drivers em **Releases**. Evite os arquivos de código-fonte gerados pelo GitHub.
 
 **[Relatar um problema](https://github.com/chosen-man/driver-driver/issues/new)** · Informe a GPU, a versão do Android, o emulador, o jogo e o nome do arquivo. Não envie códigos, dados pessoais ou arquivos privados.

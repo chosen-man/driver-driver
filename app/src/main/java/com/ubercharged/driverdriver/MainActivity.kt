@@ -1,17 +1,15 @@
 package com.ubercharged.driverdriver
 
 import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,10 +27,12 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.CompareArrows
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.Login
+import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.PushPin
@@ -58,14 +58,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -93,11 +92,11 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-class MainActivity : ComponentActivity() {
+class MainActivity : AppCompatActivity() {
     private lateinit var preferences: AppPreferences
     private var mode by mutableStateOf<AppMode?>(null)
     private var replayTour by mutableStateOf(false)
-    private var guideRun by mutableStateOf(0)
+    private var guideRun by mutableIntStateOf(0)
     private var completedTours by mutableStateOf(emptySet<String>())
     private var sharedGame by mutableStateOf(false)
     private var guideEntry by mutableStateOf<SavedDriver?>(null)
@@ -106,8 +105,14 @@ class MainActivity : ComponentActivity() {
         preferences.chooseMode(choice)
         mode = choice
         replayTour = choice.name in completedTours && preferences.tourStep(choice) != null
-        sharedGame = false
+        if (sharedGame) closeSharedReport()
     }
+
+    private fun closeSharedReport() {
+        sharedGame = false
+        session.closeShared()
+    }
+
     private fun startWalkthrough() {
         preferences.saveTour(requireNotNull(mode), TourStep.INTRO.name, null)
         guideRun++
@@ -120,12 +125,13 @@ class MainActivity : ComponentActivity() {
     private var uiState by mutableStateOf(DriverUiState())
     private lateinit var library: DriverLibrary
     private val work by lazy { WorkManager.getInstance(applicationContext) }
-    private var depth by mutableStateOf(1)
+    private var depth by mutableIntStateOf(1)
     private var compare by mutableStateOf<DriverRelease?>(null)
+    private val forgottenMessage get() = getString(R.string.forgotten)
     private var undo by mutableStateOf<SavedDriver?>(null)
     private var pendingImport by mutableStateOf<String?>(null)
-    private var pendingCount by mutableStateOf(0)
-    private var pendingDuplicates by mutableStateOf(0)
+    private var pendingCount by mutableIntStateOf(0)
+    private var pendingDuplicates by mutableIntStateOf(0)
     private var savedByKey by mutableStateOf<Map<String, SavedDriver>>(emptyMap())
     private var savedUrls by mutableStateOf<Set<String>>(emptySet())
     private var checks by mutableStateOf<Map<String, FileCheck>>(emptyMap())
@@ -136,12 +142,17 @@ class MainActivity : ComponentActivity() {
     private var folderCheck: Job? = null
 
     private fun writableFolder(uri: Uri): String {
+        if (uri.isDownloadsFolder()) {
+            if (android.os.Environment.getExternalStorageState() != android.os.Environment.MEDIA_MOUNTED)
+                fail(msg(R.string.downloads_locked))
+            return DOWNLOADS_LABEL
+        }
         val root = androidx.documentfile.provider.DocumentFile.fromTreeUri(this, uri)
-        check(root != null && root.isDirectory && root.canRead() && root.canWrite()) { "Choose a writable download folder." }
-        return root.name ?: "Selected folder"
+        if (root == null || !root.isDirectory || !root.canRead() || !root.canWrite()) fail(msg(R.string.choose_writable))
+        return root.name ?: getString(R.string.selected_folder)
     }
 
-    private fun checkGuideFolder() {
+    private fun checkDownloadFolder() {
         folderCheck?.cancel()
         val folder = preferences.destinationUri
         if (folder == null) { folderReady = false; return }
@@ -179,12 +190,11 @@ class MainActivity : ComponentActivity() {
     private fun relink(key: String, uri: Uri) {
         runTask({
             val entry = library.all().singleOrNull { it.asset.archiveKey == key }
-                ?: error("This record changed. Select it again in My drivers.")
-            check(entry.checksum != null) { "No saved checksum. Download a new copy instead." }
-            check(uri.scheme == "content" && checkArchive(this, entry.copy(documentUri = uri.toString())).verified()) {
-                "That file doesn’t match the original download. Your saved driver is unchanged."
-            }
-            check(entry.documentUri != uri.toString()) { "This file is already linked." }
+                ?: fail(msg(R.string.record_changed))
+            if (entry.checksum == null) fail(msg(R.string.missing_hash))
+            if (uri.scheme != "content" || !checkArchive(this, entry.copy(documentUri = uri.toString())).verified())
+                fail(msg(R.string.relink_differs))
+            if (entry.documentUri == uri.toString()) fail(msg(R.string.relink_same))
             val alreadyGranted = contentResolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
             contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             try {
@@ -194,8 +204,8 @@ class MainActivity : ComponentActivity() {
                 throw error
             }
             if (entry.relinked) entry.documentUri?.let { releaseReadGrant(it.toUri()) }
-        }) {
-            uiState = uiState.copy(message = "File verified and linked. Your tests and notes are unchanged.")
+        }, R.string.unavailable_file) {
+            uiState = uiState.copy(message = getString(R.string.relinked))
         }
     }
 
@@ -203,23 +213,27 @@ class MainActivity : ComponentActivity() {
         runCatching { contentResolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
     }
 
-    private fun <T> runTask(action: () -> T, success: (T) -> Unit): Job =
-        activityScope.launch {
-            try {
-                val result = withContext(Dispatchers.IO) { action() }
-                success(result)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                uiState = uiState.copy(message = failure.message ?: "Operation failed")
-            }
+    private fun <T> runTask(
+        action: () -> T,
+        @androidx.annotation.StringRes fallback: Int = R.string.operation_failed,
+        success: (T) -> Unit,
+    ): Job = activityScope.launch {
+        try {
+            val result = withContext(Dispatchers.IO) { action() }
+            success(result)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            uiState = uiState.copy(message = render(failure.userMessage(fallback)))
         }
-
-    private fun io(action: () -> String) = runTask(action) { message ->
-        uiState = uiState.copy(message = message)
     }
+
+    private fun io(@androidx.annotation.StringRes fallback: Int = R.string.operation_failed, action: () -> String) =
+        runTask(action, fallback) { message ->
+            uiState = uiState.copy(message = message)
+        }
     override fun onSaveInstanceState(outState:Bundle) {
-        outState.putString("tab", selectedTab)
+        outState.putString("tab", selectedTab.name)
         outState.putBoolean("sharedGame", sharedGame)
         outState.putBoolean("pinnedOnly", pinnedOnly)
         outState.putString("search",uiState.searchQuery)
@@ -232,7 +246,7 @@ class MainActivity : ComponentActivity() {
     private var loginStatus by mutableStateOf(LoginStatus())
     private var refreshAfterLogin=false
     private var pinnedOnly by mutableStateOf(false)
-    private var selectedTab by mutableStateOf("Drivers")
+    private var selectedTab by mutableStateOf(Destination.DRIVERS)
     private val session by viewModels<GameSession>()
     private var editingDriver: SavedDriver?
         get() = session.draft.value
@@ -245,13 +259,13 @@ class MainActivity : ComponentActivity() {
         mode = preferences.initialMode()
         completedTours = preferences.completedTours
         replayTour = mode?.let { it.name in completedTours && preferences.tourStep(it) != null } == true
-        sharedGame = savedInstanceState?.getBoolean("sharedGame") == true
+        sharedGame = savedInstanceState?.getBoolean("sharedGame") == true && session.isShared
         library = (application as DriverDriverApp).library
         authStore = GitHubAuthStore(this)
         detectedDeviceProfile = DeviceProfile("Detecting device…", null)
         deviceProfile = DeviceAdvisor.withOverride(detectedDeviceProfile, preferences.gpuGenerationOverride)
         uiState = uiState.copy(
-            destinationName = preferences.destinationName,
+            destinationName = preferences.destinationName?.let(::folderDisplayName),
             autoUpdate = preferences.autoUpdate,
             recommendedOnly = preferences.recommendedOnly,
             mostRecentOnly = preferences.mostRecentOnly,
@@ -265,10 +279,10 @@ class MainActivity : ComponentActivity() {
             wifiOnly = preferences.wifiOnly,
             library = library.entries.value,
             lastChecked = preferences.lastCatalogCheck,
-            message = library.error(),
+            message = library.error()?.let(::render),
         )
         pinnedOnly = savedInstanceState?.getBoolean("pinnedOnly") ?: false
-        selectedTab=savedInstanceState?.getString("tab") ?: "Drivers"
+        selectedTab = Destination.entries.firstOrNull { it.name == savedInstanceState?.getString("tab") } ?: Destination.DRIVERS
         uiState=uiState.copy(searchQuery=savedInstanceState?.getString("search").orEmpty())
         activityScope.launch {
             withContext(Dispatchers.IO) { library.all() }
@@ -281,7 +295,7 @@ class MainActivity : ComponentActivity() {
                     links = current
                     inspectFiles(rows, false)
                 }
-                uiState = uiState.copy(library = rows, message = library.error() ?: uiState.message)
+                uiState = uiState.copy(library = rows, message = library.error()?.let(::render) ?: uiState.message)
                 libraryReady = true
             }
         }
@@ -294,7 +308,17 @@ class MainActivity : ComponentActivity() {
             }.toMap()
             uiState = uiState.copy(downloadingUrls = progress.keys, downloadProgress = progress)
             val finished=jobs.filter { it.state.isFinished && seen.add(it.id) }
-            if(!initial && finished.isNotEmpty()) io { finished.last().outputData.getString("message") ?: "Transfer cancelled" }
+            if (!initial) {
+                val result = finished.firstOrNull { it.state == WorkInfo.State.FAILED } ?: finished.lastOrNull()
+                if (result != null) {
+                    val success = result.state == WorkInfo.State.SUCCEEDED
+                    val guided = mode?.showTour(completedTours, replayTour) == true
+                    if (!success || !guided && mode != AppMode.SIMPLE) {
+                        uiState = uiState.copy(message = result.outputData.getString("message") ?: getString(R.string.cancelled))
+                    }
+                    if (!success) checkDownloadFolder()
+                }
+            }
             transfersReady = true
             initial=false
         }
@@ -305,7 +329,7 @@ class MainActivity : ComponentActivity() {
                     uiState=uiState.copy(githubAuthBusy=true,githubDeviceCode=status.code)
                 } else if(status.message!=null) {
                     uiState=uiState.copy(githubUser=status.user ?: uiState.githubUser,githubAuthBusy=false,
-                        githubDeviceCode=null,message=status.message)
+                        githubDeviceCode = null, message = render(status.message))
                     showLogin=status.failed
                     if(status.user!=null) {
                         login.acknowledge()
@@ -332,7 +356,6 @@ class MainActivity : ComponentActivity() {
             DriverSource(
                 repo = repo,
                 displayName = repo.substringBefore('/'),
-                description = "Custom GitHub driver source",
                 custom = true,
             )
         }
@@ -349,7 +372,7 @@ class MainActivity : ComponentActivity() {
             val requested = only?.intersect(requestRepos) ?: requestRepos
             try {
                 val token = withContext(Dispatchers.IO) { authStore.token() }
-                if (token==null && uiState.githubUser!=null) uiState=uiState.copy(githubUser=null,message="Sign in again to use your GitHub allowance.")
+                if (token==null && uiState.githubUser!=null) uiState=uiState.copy(githubUser=null,message=getString(R.string.signin_again))
                 val client = GitHubClient(token, this@MainActivity).also { it.depth=depth }
                 if (uiState.releases.isEmpty() && only == null) {
                     val saved = withContext(Dispatchers.IO) { client.loadSavedCatalog(enabledSources) }
@@ -366,7 +389,9 @@ class MainActivity : ComponentActivity() {
                     client.loadCatalog(enabledSources.filter { it.repo in requested })
                 }
                 val enabled = preferences.enabledRepos
-                if (!refreshAfterLogin && snapshot.failures.values.any { it.contains("sign-in expired") }) uiState=uiState.copy(githubUser=null)
+                if (client.sessionExpired && !refreshAfterLogin && authStore.userName == null) {
+                    uiState = uiState.copy(githubUser = null, message = getString(R.string.signin_again))
+                }
                 if (requested.isNotEmpty() && requested == enabled && snapshot.failures.isEmpty()) {
                     preferences.lastCatalogCheck = Instant.now().toString()
                 }
@@ -383,7 +408,7 @@ class MainActivity : ComponentActivity() {
                 uiState = uiState.copy(
                     loadingState = LoadingState.ERROR,
                     sources = allConfiguredSources(),
-                    message = error.message ?: "Could not reach GitHub",
+                    message = render(error.catalogProblem().message),
                 )
             } finally {
                 if(isActive && refreshAfterLogin) { refreshAfterLogin=false; refreshCatalog() }
@@ -411,25 +436,26 @@ class MainActivity : ComponentActivity() {
 
     private fun useDestination(uri: Uri) {
         runTask({
-            contentResolver.takePersistableUriPermission(
+            val name = writableFolder(uri)
+            if (!uri.isDownloadsFolder()) contentResolver.takePersistableUriPermission(
                 uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
             )
-            writableFolder(uri)
-        }) { name ->
+            name
+        }, R.string.choose_writable) { name ->
             folderCheck?.cancel()
             folderReady = true
             preferences.selectDestination(uri, name)
             uiState = uiState.copy(
-                destinationName = name,
-                message = if (mode == AppMode.SIMPLE || mode?.showTour(completedTours, replayTour) == true) null else "Downloads will be saved to $name",
+                destinationName = folderDisplayName(name),
+                message = if (mode == AppMode.SIMPLE || mode?.showTour(completedTours, replayTour) == true) null else getString(R.string.save_destination, folderDisplayName(name)),
             )
             if (!deepScan) inspectFiles(uiState.library, false)
         }
     }
 
     private fun setAutoUpdate(enabled: Boolean) {
-        if (enabled && preferences.destinationUri == null) {
-            uiState = uiState.copy(message = "Choose a download folder before enabling automatic updates.")
+        if (enabled && folderReady != true) {
+            uiState = uiState.copy(message = getString(R.string.auto_needs_folder))
             return
         }
         preferences.autoUpdate = enabled
@@ -451,11 +477,11 @@ class MainActivity : ComponentActivity() {
     private fun addCustomSource(repo: String): Boolean {
         val normalized = repo.trim().removePrefix("https://github.com/").removeSuffix("/")
         if (!DriverCatalog.isValidRepo(normalized)) {
-            uiState = uiState.copy(message = "Use the GitHub format owner/repository.")
+            uiState = uiState.copy(message = getString(R.string.repo_format))
             return false
         }
         if (allConfiguredSources().any { it.repo.equals(normalized,true) }) {
-            uiState=uiState.copy(message="Creator already listed. Enable it under Creators.")
+            uiState=uiState.copy(message=getString(R.string.already_listed))
             return true
         }
         preferences.rule(normalized, "Notify")
@@ -465,17 +491,54 @@ class MainActivity : ComponentActivity() {
         return true
     }
 
-    private fun download(creator: String, asset: DriverAsset, releaseTitle: String = asset.name, releaseUrl: String = "", force:Boolean=false) {
+    private var pendingArchive by mutableStateOf<ArchiveRequest?>(null)
+
+    private fun archiveRequest(
+        release: DriverRelease, asset: DriverAsset, force: Boolean = false, game: Boolean = false, guided: Boolean = false,
+    ): ArchiveRequest {
+        val previous = savedByKey[asset.archiveKey]
+        val entry = SavedDriver(asset, release.sourceRepo.substringBefore('/'), release.title, release.htmlUrl,
+            documentUri = previous?.documentUri, verdict = previous?.verdict ?: DriverVerdict.UNTESTED)
+        return ArchiveRequest(entry, release, force, game, guided)
+    }
+
+    private fun assessment(request: ArchiveRequest): ArchiveReview {
+        val stale = uiState.loadingState != LoadingState.READY || request.release?.sourceRepo in uiState.sourceErrors
+        val asset = request.entry.asset
+        return reviewArchive(request, deviceProfile, detectedDeviceProfile, android.os.Build.VERSION.SDK_INT,
+            "arm64-v8a" in android.os.Build.SUPPORTED_64_BIT_ABIS, stale,
+            changed = asset.downloadUrl in savedUrls && savedByKey[asset.archiveKey] == null)
+    }
+
+    private fun reviewSaved(entry: SavedDriver) {
+        val release = uiState.releases.firstOrNull { row -> row.assets.any { it.archiveKey == entry.asset.archiveKey } }
+        pendingArchive = ArchiveRequest(entry, release, force = true)
+    }
+
+    private fun queueArchive(request: ArchiveRequest) {
+        if (!libraryReady || library.error() != null) {
+            uiState = uiState.copy(message = getString(if (libraryReady) R.string.restore_before else R.string.checking_setup))
+            return
+        }
+        val assessment = assessment(request)
+        if (assessment.blocked != null) {
+            pendingArchive = request
+            return
+        }
+        val asset = request.entry.asset
+        val entry = SavedDriver(asset, requireNotNull(assessment.repo).substringBefore('/'),
+            request.entry.releaseTitle, request.entry.releaseUrl)
+        val force = request.force || request.entry.fromBackup || request.release == null ||
+            uiState.loadingState != LoadingState.READY || request.release.sourceRepo in uiState.sourceErrors
         val destination = preferences.destinationUri
-        if (destination == null) {
-            uiState = uiState.copy(message = if (uiState.ramboMode) "No extraction point. Choose a download folder first." else "Choose a download folder first.")
+        if (destination == null || folderReady != true) {
+            uiState = uiState.copy(message = if (uiState.ramboMode) getString(R.string.no_extraction) else getString(R.string.need_folder))
             return
         }
         if (asset.downloadUrl in uiState.downloadingUrls) return
-        val entry=SavedDriver(asset,creator,releaseTitle,releaseUrl)
         val payload = DriverLibrary.encode(entry).toString()
         if (payload.toByteArray().size + destination.toString().toByteArray().size > 4000) {
-            uiState=uiState.copy(message="This archive reference is too long to queue.")
+            uiState=uiState.copy(message=getString(R.string.archive_too_long))
             return
         }
         val request=OneTimeWorkRequestBuilder<ArchiveWorker>()
@@ -487,8 +550,9 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         appUpdates.refresh()
+        uiState = uiState.copy(githubUser = authStore.userName)
         login.resume()
-        if (mode?.showTour(completedTours, replayTour) == true) checkGuideFolder()
+        checkDownloadFolder()
         if (!deepScan) inspectFiles(uiState.library, false)
     }
 
@@ -505,22 +569,24 @@ class MainActivity : ComponentActivity() {
             if (savedByKey[entry.asset.archiveKey] != entry) return@runTask
             checks = checks + (entry.asset.archiveKey to result)
             if (result.problem) {
-                uiState = uiState.copy(message = "${result.label}. Open My drivers to relink or download a new copy.")
+                uiState = uiState.copy(message = getString(R.string.file_problem, getString(result.label)))
                 return@runTask
             }
             val uri = entry.documentUri?.toUri() ?: return@runTask
             if (!share) {
                 runCatching { startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/zip")
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
-                    .onFailure { uiState = uiState.copy(message = "No compatible opener. Select the archive inside your emulator.") }
+                    .onFailure { uiState = uiState.copy(message = getString(R.string.no_opener)) }
                 return@runTask
             }
-            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+            runCatching { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                 type = "application/octet-stream"
                 putExtra(Intent.EXTRA_STREAM, uri)
                 clipData = ClipData.newRawUri(entry.asset.name, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }, "Open driver with"))
+            }, getString(R.string.open_with))) }.onFailure {
+                uiState = uiState.copy(message = getString(R.string.no_share))
+            }
         }
     }
 
@@ -548,7 +614,7 @@ class MainActivity : ComponentActivity() {
     private fun signOutGitHub() {
         login.acknowledge()
         authStore.clear()
-        uiState = uiState.copy(githubUser = null, message = "Signed out of GitHub.")
+        uiState = uiState.copy(githubUser = null, message = getString(R.string.signed_out))
         if (uiState.loadingState == LoadingState.LOADING) refreshAfterLogin = true else refreshCatalog()
     }
 
@@ -556,7 +622,7 @@ class MainActivity : ComponentActivity() {
         runCatching {
             startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                 .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName))
-        }.onFailure { uiState = uiState.copy(message = "Manage alerts in Android Settings → Notifications.") }
+        }.onFailure { uiState = uiState.copy(message = getString(R.string.manage_alerts)) }
     }
 
     private fun setThemeMode(mode: ThemeMode) {
@@ -586,7 +652,7 @@ class MainActivity : ComponentActivity() {
     private fun saveLibraryEntry(entry: SavedDriver, keepNotes: Boolean = false, onSaved: () -> Unit = {}): Job =
         runTask({ library.save(entry, keepNotes) }) {
             onSaved()
-            uiState = uiState.copy(message = "Saved to My drivers")
+            uiState = uiState.copy(message = getString(R.string.library_saved))
         }
 
     @OptIn(ExperimentalLayoutApi::class)
@@ -594,6 +660,7 @@ class MainActivity : ComponentActivity() {
     private fun DriverDriverScreen() {
         var choosingMode by rememberSaveable { mutableStateOf(false) }
         if (mode == null || choosingMode) {
+            androidx.activity.compose.BackHandler(choosingMode) { choosingMode = false }
             ModeWelcome { choice ->
                 choosingMode = false
                 chooseMode(choice)
@@ -605,31 +672,27 @@ class MainActivity : ComponentActivity() {
         val tour = activeMode.showTour(completedTours, replayTour) && (intent.action != Intent.ACTION_SEND || replayTour)
         var guideLibrary by rememberSaveable(activeMode, tour, guideRun) { mutableStateOf(false) }
         var guidePaused by rememberSaveable(activeMode, tour, guideRun) { mutableStateOf(false) }
-        androidx.activity.compose.BackHandler(simple && sharedGame) { sharedGame = false }
+        androidx.activity.compose.BackHandler(simple && sharedGame, onBack = ::closeSharedReport)
         var incoming by rememberSaveable { mutableStateOf(if(intent.action==Intent.ACTION_SEND) intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()?.take(1024) else null) }
         incoming?.let { url ->
             val release = Regex("""https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/releases/tag/([A-Za-z0-9_.+-]{1,160})/?""").matchEntire(url)
             val report = Regex("""https://(?:www\.)?emuready\.com/listings/([a-fA-F0-9-]{36})/?""").matchEntire(url)
             val valid = release!=null || report!=null
-            AlertDialog(onDismissRequest={ incoming=null },title={Text(if(valid) "Review shared link?" else "Unsupported link")},
-                text={Text(if(valid) url else "Share a GitHub release tag or an EmuReady listing URL.")},
+            AlertDialog(onDismissRequest={ incoming=null },title={Text(if(valid) getString(R.string.review_link) else getString(R.string.unsupported_link))},
+                text={Text(if(valid) url else getString(R.string.share_formats))},
                 confirmButton={ if(valid) TextButton(onClick={
                     incoming=null
                     if (release != null) runTask({
-                        GitHubClient().release(release.groupValues[1], release.groupValues[2])
-                    }) { details ->
+                        GitHubClient(context = applicationContext).release(release.groupValues[1], release.groupValues[2])
+                    }, R.string.load_release_failure) { details ->
                         releaseDetails = details
-                        uiState = uiState.copy(message = "Review the release and source on GitHub before use.")
-                    } else if (report != null) runTask({ EmuReadyClient().detail(report.groupValues[1]) }) { row ->
-                        session.selected.value=CommunityGame("", "Shared report","",1)
-                        session.reports.value=listOf(row)
-                        session.details.value=mapOf(row.id to row)
-                        session.more.value=false
-                        session.total.value=1
-                        if (simple) sharedGame = true else selectedTab = "Games"
-                        uiState = uiState.copy(message = "Shared EmuReady report loaded")
+                        uiState = uiState.copy(message = getString(R.string.review_source))
+                    } else if (report != null) runTask({ EmuReadyClient().detail(report.groupValues[1]) }, R.string.network_unavailable) { row ->
+                        session.showShared(row)
+                        if (simple) sharedGame = true else selectedTab = Destination.GAMES
+                        uiState = uiState.copy(message = getString(R.string.report_loaded))
                     }
-                }) { Text("Review") } }, dismissButton={TextButton(onClick={incoming=null}) {Text("Close")}})
+                }) { Text(getString(R.string.review)) } }, dismissButton={TextButton(onClick={incoming=null}) {Text(getString(R.string.close))}})
         }
         var showAddSource by remember { mutableStateOf(false) }
         var showAddSourceGuide by remember { mutableStateOf(false) }
@@ -642,10 +705,28 @@ class MainActivity : ComponentActivity() {
         }
         val notifications=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             appUpdates.refresh()
-            if (!granted) uiState = uiState.copy(message = "Android alerts are off. You can still check for app updates in Settings.")
+            if (!granted) uiState = uiState.copy(message = getString(R.string.alerts_off))
         }
+        var storageChoice by rememberSaveable { mutableStateOf(false) }
+        val canBrowse = remember { hasDocumentPicker() }
         val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
             if (uri != null) useDestination(uri)
+        }
+        fun browseFolder() {
+            runCatching { folderPicker.launch(null) }.onFailure {
+                uiState = uiState.copy(message = getString(R.string.picker_error))
+            }
+        }
+        fun chooseFolder() {
+            if (uiState.downloadingUrls.isNotEmpty()) {
+                uiState = uiState.copy(message = getString(R.string.wait_for_files))
+            } else if (android.os.Build.VERSION.SDK_INT >= 29 || !canBrowse) storageChoice = true
+            else browseFolder()
+        }
+        fun documentAction(action: () -> Unit) {
+            if (!canBrowse || runCatching { action() }.isFailure) {
+                uiState = uiState.copy(message = getString(R.string.file_picker_needed))
+            }
         }
         var pendingLink by rememberSaveable { mutableStateOf<String?>(null) }
         val linkPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -656,11 +737,11 @@ class MainActivity : ComponentActivity() {
         val exportLibrary = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
             val data = session.backup
             session.backup = null
-            if (uri != null) io {
+            if (uri != null) io(R.string.backup_write_error) {
                 val backup = data ?: library.exportJson()
                 contentResolver.openOutputStream(uri, "wt")?.bufferedWriter()?.use { it.write(backup) }
-                    ?: error("Cannot write backup")
-                "Library exported"
+                    ?: fail(msg(R.string.backup_write_error))
+                getString(R.string.exported)
             }
         }
         val importLibrary=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -671,46 +752,45 @@ class MainActivity : ComponentActivity() {
                         while(true) {
                             val n=reader.read(buf)
                             if(n<0) break
-                            require(length + n <= DriverLibrary.MAX_BACKUP_CHARS) { "Backup exceeds 4 million characters" }
+                            if (length + n > DriverLibrary.MAX_BACKUP_CHARS) fail(msg(R.string.backup_too_large))
                             append(buf,0,n)
                         }
                     }
-                } ?: error("Cannot read backup")
+                } ?: fail(msg(R.string.backup_read_error))
                 val rows = try { DriverLibrary.importRows(data) } catch (_: org.json.JSONException) {
-                    error("Choose a Driver Driver library backup (.json).")
+                    fail(msg(R.string.choose_backup))
                 }
-                require(rows.isNotEmpty()) { "No valid GitHub archives found in this backup" }
+                if (rows.isEmpty()) fail(msg(R.string.no_valid_backup))
                 val known=library.all().map { it.asset.archiveKey }.toSet()
                 val count = rows.count { it.asset.archiveKey !in known }
                 Triple(data, count, org.json.JSONObject(data).getJSONArray("entries").length() - count)
-            }) { (data, count, skipped) ->
+            }, R.string.backup_read_error) { (data, count, skipped) ->
                 pendingCount = count
                 pendingDuplicates = skipped
                 pendingImport = data
             }
         }
         pendingImport?.let { data ->
-            AlertDialog(onDismissRequest={pendingImport=null},title={Text("Import library?")},
-                text = { Text("New drivers  $pendingCount\nDuplicates or invalid entries skipped  $pendingDuplicates\n\nExisting notes stay. Relink files or download them again. Unreadable records are backed up before recovery.") },
-                confirmButton={ TextButton(onClick={pendingImport=null; io { library.importJson(data); "Library restored" }}) { Text("Merge") } },
-                dismissButton={ TextButton(onClick={pendingImport=null}) { Text("Cancel") } })
+            AlertDialog(onDismissRequest={pendingImport=null},title={Text(getString(R.string.import_title))},
+                text = { Text(getString(R.string.import_summary, pendingCount, pendingDuplicates)) },
+                confirmButton={ TextButton(onClick={pendingImport=null; io { library.importJson(data); getString(R.string.library_restored) }}) { Text(getString(R.string.merge)) } },
+                dismissButton={ TextButton(onClick={pendingImport=null}) { Text(getString(R.string.cancel)) } })
         }
 
         val pages = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
         val downloadPick: (SimplePick) -> Unit = { pick ->
             uiState = uiState.copy(message = null)
             val release = pick.release
-            download(release.sourceRepo.substringBefore('/'), pick.asset, release.title, release.htmlUrl)
+            val request = archiveRequest(release, pick.asset, guided = true)
+            if (pick.asset.sha256 == null) pendingArchive = request else queueArchive(request)
         }
         val guide = if (tour) androidx.compose.runtime.key(activeMode, guideRun) {
-            androidx.compose.runtime.LaunchedEffect(activeMode) { checkGuideFolder() }
-            rememberLiveGuide(activeMode, preferences, uiState, detectedDeviceProfile, checks,
+            rememberLiveGuide(activeMode, preferences, uiState, detectedDeviceProfile, checks, paused = guidePaused,
                 folderReady = folderReady, observersReady = libraryReady && transfersReady,
                 onFinish = {
                     preferences.finishTour(activeMode)
                     completedTours = preferences.completedTours
                     replayTour = false
-                    if (uiState.message?.startsWith("Saved ") == true) uiState = uiState.copy(message = null)
                 },
                 onRetry = { refreshCatalog() },
                 onNotes = { editingDriver = it },
@@ -718,24 +798,26 @@ class MainActivity : ComponentActivity() {
                 onDrivers = { guideLibrary = false },
             )
         } else null
+        androidx.activity.compose.BackHandler(guide != null && guidePaused) { guidePaused = false }
         val live = guide?.takeUnless { guidePaused }
         val currentTab = when {
             live == null -> selectedTab
-            live.needsLibrary && guideLibrary -> "My drivers"
-            else -> "Drivers"
+            live.needsLibrary && guideLibrary -> Destination.LIBRARY
+            else -> Destination.DRIVERS
         }
-        val guideTab = if (live?.action == GuideAction.INSTALL && !guideLibrary) "My drivers" else null
+        val guideTab = if (live?.action == GuideAction.INSTALL && !guideLibrary) Destination.LIBRARY else null
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val insets = WindowInsets.safeDrawing.asPaddingValues()
             val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
             val usableWidth = maxWidth - insets.calculateStartPadding(direction) - insets.calculateEndPadding(direction)
-            val inline = usableWidth >= 508.dp + 305.dp * LocalDensity.current.fontScale
+            val brandWidth = if (simple) null else headerBrandWidth(usableWidth)
+            val inline = brandWidth != null
             val fieldRail = usableWidth >= 680.dp && maxWidth > maxHeight
-            val selectTab: (String) -> Unit = {
+            val selectTab: (Destination) -> Unit = {
                 selectedTab = it
                 if (live != null) {
-                    if (it == "Games" || it == "My drivers" && !live.needsLibrary) guidePaused = true
-                    else guideLibrary = it == "My drivers"
+                    if (it == Destination.GAMES || it == Destination.LIBRARY && !live.needsLibrary) guidePaused = true
+                    else guideLibrary = it == Destination.LIBRARY
                 }
             }
             if (uiState.ramboMode) FieldBackground(Modifier.matchParentSize(), fieldRail)
@@ -749,29 +831,34 @@ class MainActivity : ComponentActivity() {
                         .statusBarsPadding().fillMaxWidth()) {
                         Column(Modifier.padding(horizontal = if (inline) 20.dp else 12.dp)) {
                             if (simple) SimpleHeader(
-                                sharedGame && live == null, { sharedGame = false }, openTips, { showHelp = true }, { showSettings = true },
+                                sharedGame && live == null, ::closeSharedReport, openTips, { showHelp = true }, { showSettings = true },
                                 { refreshCatalog() }, uiState.loadingState == LoadingState.LOADING,
-                            ) else DriverHeader(currentTab, inline, selectTab, guideTab = guideTab,
+                            ) else DriverHeader(currentTab, brandWidth, selectTab, guideTab = guideTab,
                                 star = { openProjectOnGitHub() }, coffee = openTips,
                                 help = { showHelp = true }, settings = { showSettings = true })
                             if (live == null) AppUpdateBanner(appUpdates)
-                            uiState.message?.takeUnless { live != null && it.startsWith("Saved ") }?.let { message ->
+                            uiState.message?.let { message ->
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(message, modifier = Modifier.weight(1f), color = OnSurface, style = type.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                                    if(loginStatus.busy) TextButton(onClick={showLogin=true}) { Text("View code") }
-                                    undo?.let { old -> TextButton(onClick={ undo=null; saveLibraryEntry(old) }) { Text("Undo") } }
-                                    TextButton(onClick = { undo=null; uiState = uiState.copy(message = null) }) { Text("Dismiss") }
+                                    if(loginStatus.busy) TextButton(onClick={showLogin=true}) { Text(getString(R.string.view_code)) }
+                                    if (message == forgottenMessage) undo?.let { old ->
+                                        TextButton(onClick = {
+                                            undo = null
+                                            io { library.undoForget(old); getString(R.string.entry_restored) }
+                                        }) { Text(getString(R.string.undo)) }
+                                    }
+                                    TextButton(onClick = { undo=null; uiState = uiState.copy(message = null) }) { Text(getString(R.string.dismiss)) }
                                 }
                             }
                         }
-                        if (live != null) GuideBar(live, activeMode, currentTab, detectedDeviceProfile.label, uiState.ramboMode)
+                        if (live != null) GuideBar(live, activeMode, currentTab, displayGpu(detectedDeviceProfile.label), uiState.ramboMode)
                         else if (guide != null) Row(
                             Modifier.fillMaxWidth().background(AccentDim).padding(horizontal = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("Guide paused", Modifier.weight(1f), style = type.labelLarge, color = OnSurface)
-                            TextButton(onClick = { guidePaused = false }) { Text("Resume") }
-                            TextButton(onClick = guide.skip) { Text("Skip") }
+                            Text(getString(R.string.guide_paused), Modifier.weight(1f), style = type.labelLarge, color = OnSurface)
+                            TextButton(onClick = { guidePaused = false }) { Text(getString(R.string.resume)) }
+                            TextButton(onClick = guide.skip) { Text(getString(R.string.skip)) }
                         }
                         ConsoleHeaderStripe()
                     }
@@ -781,8 +868,12 @@ class MainActivity : ComponentActivity() {
                         if (uiState.downloadingUrls.isNotEmpty()) {
                             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                                 val total = uiState.downloadProgress.values.sum()
-                                Text((if(uiState.downloadingUrls.size==1) uiState.downloadingUrls.first().substringAfterLast('/').take(42) else "${uiState.downloadingUrls.size} downloads")+" • ${formatBytes(total)} received", Modifier.weight(1f), color = Accent, fontSize = 12.sp)
-                                TextButton(onClick = { work.cancelAllWorkByTag("archives") }) { Text("Cancel all") }
+                                val active = if (uiState.downloadingUrls.size == 1)
+                                    uiState.downloadingUrls.first().substringAfterLast('/').take(42)
+                                else getString(R.string.downloads_total, uiState.downloadingUrls.size)
+                                Text(active + " • " + getString(R.string.received_total, formatBytes(total)),
+                                    Modifier.weight(1f), color = Accent, fontSize = 12.sp)
+                                TextButton(onClick = { work.cancelAllWorkByTag("archives") }) { Text(getString(R.string.cancel_all)) }
                             }
                         }
                         if (!simple && !inline && !WindowInsets.isImeVisible) CompactDestinations(currentTab, selectTab, guideTab)
@@ -792,7 +883,8 @@ class MainActivity : ComponentActivity() {
                 BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) content@{
                     if (simple && (!sharedGame || live != null)) {
                         SimpleHome(uiState, live, detectedDeviceProfile, checks,
-                            onFolder = { folderPicker.launch(null) },
+                            onFolder = ::chooseFolder,
+                            folderReady = folderReady, observersReady = libraryReady && transfersReady,
                             onRefresh = { refreshCatalog() },
                             onDownload = downloadPick,
                             onSettings = { showSettings = true },
@@ -805,56 +897,66 @@ class MainActivity : ComponentActivity() {
                     val field = uiState.ramboMode && !simple && live == null
                     val rail = field && fieldRail
                     val pins = remember(uiState.library) { uiState.library.count { it.pinned } }
-                    val showPins: () -> Unit = { selectedTab = "My drivers"; pinnedOnly = pins > 0 }
+                    val showPins: () -> Unit = { selectedTab = Destination.LIBRARY; pinnedOnly = pins > 0 }
                     Row(Modifier.fillMaxSize()) {
                         if (rail) FieldPoster(Modifier.width((this@content.maxWidth * .28f).coerceIn(168.dp, 290.dp)).fillMaxHeight(), false, pins, showPins)
                         Column(Modifier.weight(1f)) {
                             if (field && !rail && this@content.maxHeight > 520.dp)
                                 FieldPoster(Modifier.fillMaxWidth().height(158.dp), true, pins, showPins)
                             Box(Modifier.weight(1f)) {
-                                val tab = if (simple) "Games" else currentTab
-                                pages.SaveableStateProvider(tab) {
-                                    if (tab == "My drivers") {
+                                val tab = if (simple) Destination.GAMES else currentTab
+                                pages.SaveableStateProvider(tab.name) {
+                                    if (tab == Destination.LIBRARY) {
                                         LibraryScreen(
                                             live = live,
                                             onRelink = { entry ->
                                                 pendingLink = entry.asset.archiveKey
-                                                linkPicker.launch(arrayOf("*/*"))
+                                                documentAction { linkPicker.launch(arrayOf("*/*")) }
                                             },
                                             onExport = {
                                                 runTask({ library.exportJson() }) { data ->
                                                     session.backup = data
-                                                    exportLibrary.launch("driver-driver-library.json")
+                                                    documentAction { exportLibrary.launch("driver-driver-library.json") }
                                                 }
                                             },
                                             // Some Android 8 document providers return a generic MIME type for .json.
-                                            onImport = { importLibrary.launch(arrayOf("*/*")) },
+                                            onImport = { documentAction { importLibrary.launch(arrayOf("*/*")) } },
                                         )
-                                    } else if (tab == "Games") {
-                                        val gameReleases = remember(uiState.releases, uiState.sources, uiState.deviceProfile,
-                                            uiState.stableOnly, uiState.recommendedOnly) {
-                                            val active = uiState.sources.filter { it.enabled }.map { it.repo }.toSet()
+                                    } else if (tab == Destination.GAMES) {
+                                        val gameReleases = if (simple || uiState.loadingState != LoadingState.READY) {
+                                            emptyList()
+                                        } else remember(uiState.releases, uiState.sources, uiState.deviceProfile,
+                                            uiState.stableOnly, uiState.recommendedOnly, uiState.sourceErrors) {
+                                            val active = uiState.sources.filter { it.enabled && it.repo !in uiState.sourceErrors }
+                                                .map { it.repo }.toSet()
                                             DeviceAdvisor.eligible(uiState.releases.filter { it.sourceRepo in active }, deviceProfile,
-                                                uiState.stableOnly, uiState.recommendedOnly, false)
+                                                uiState.stableOnly, uiState.recommendedOnly, latest = false)
                                         }
-                                        GameReportsScreen(session, uiState.library, { entry ->
-                                            if(entry.documentUri!=null) openDriver(entry, share = true)
-                                            else download(entry.creator,entry.asset,entry.releaseTitle,entry.releaseUrl)
-                                        }, detectedDeviceProfile.label, gameReleases,
-                                            onSave={ game,emulator,r,a ->
-                                                val old = savedByKey[a.archiveKey]
-                                                editingDriver=(old ?: SavedDriver(a,r.sourceRepo.substringBefore('/'),r.title,r.htmlUrl,savedAt=Instant.now().toString())).copy(
-                                                    game=game,emulator=emulator,notes="",verdict=DriverVerdict.UNTESTED)
-                                            },onDownload = { release, asset ->
-                                            download(release.sourceRepo.substringBefore('/'), asset, release.title, release.htmlUrl)
-                                        })
+                                        Box(Modifier.align(Alignment.TopCenter).widthIn(max = 820.dp).fillMaxSize()) {
+                                            GameReportsScreen(session, uiState.library, { entry ->
+                                                if (entry.documentUri != null) openDriver(entry, share = true)
+                                                else reviewSaved(entry)
+                                            }, detectedDeviceProfile.label, gameReleases, readOnly = simple,
+                                                onSave = { game, emulator, release, asset ->
+                                                    val old = savedByKey[asset.archiveKey] ?: SavedDriver(
+                                                        asset, release.sourceRepo.substringBefore('/'), release.title,
+                                                        release.htmlUrl, savedAt = Instant.now().toString(),
+                                                    )
+                                                    editingDriver = old.copy(game = game, emulator = emulator,
+                                                        notes = "", verdict = DriverVerdict.UNTESTED)
+                                                },
+                                                onDownload = { release, asset ->
+                                                    pendingArchive = archiveRequest(release, asset, game = true)
+                                                },
+                                            )
+                                        }
                                     } else {
                                         DriverFeed(
                                             live = live,
-                                            modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 1000.dp).fillMaxSize(),
-                                            onChooseFolder = { folderPicker.launch(null) },
+                                            modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 1176.dp).fillMaxSize(),
+                                            onChooseFolder = ::chooseFolder,
                                             onAddSource = requestAddSource,
-                                            pauseGuide = { selectedTab = "Drivers"; guidePaused = true },
+                                            pauseGuide = { selectedTab = Destination.DRIVERS; guidePaused = true },
                                         )
                                     }
                                 }
@@ -878,9 +980,9 @@ class MainActivity : ComponentActivity() {
         releaseDetails?.let { release ->
             val first = compare?.takeIf { !simple && !tour }
             val comparing = first != null && first != release
-            CatalogDialog(if (comparing) "Compare releases" else "Driver details", { releaseDetails = null }, guide = live) {
+            CatalogDialog(if (comparing) getString(R.string.compare_releases) else getString(R.string.driver_details), { releaseDetails = null }, guide = live) {
                 if (!simple && !tour) {
-                    ToolButton(if (first == null) "Compare with another release" else "Clear comparison",
+                    ToolButton(if (first == null) getString(R.string.compare_another) else getString(R.string.clear_comparison),
                         Icons.AutoMirrored.Outlined.CompareArrows, first != null) {
                         compare = if (first == null) release else null
                         if (compare != null) releaseDetails = null
@@ -895,11 +997,20 @@ class MainActivity : ComponentActivity() {
                             Text("${row.sourceName}  ·  ${formatDate(row.publishedAt)}", color = Muted, style = type.bodySmall)
                         }
                     }
-                    row.assets.filter { DeviceAdvisor.match(row, it, deviceProfile) != DeviceAdvisor.Match.OTHER }.forEach {
-                        Text("${it.name}  ·  ${formatBytes(it.sizeBytes)}", color = OnSurface, style = type.bodyMedium)
+                    val target = if (simple || live != null) detectedDeviceProfile else deviceProfile
+                    val advice = remember(row, target) { row.assets.map { it to DeviceAdvisor.advice(row, it, target) } }
+                    advice.filter { it.second.match != DeviceAdvisor.Match.OTHER }.forEach { (file, info) ->
+                        Column(Modifier.fillMaxWidth().background(Surface, MaterialTheme.shapes.medium).padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text(file.name, color = OnSurface, style = type.labelLarge)
+                            Text("${formatBytes(file.sizeBytes)} · ${getString(info.match.label)}", color = Accent, style = type.labelMedium)
+                            Text(render(info.reason), color = Muted, style = type.bodySmall)
+                            Text(if (file.sha256 == null) getString(R.string.checksum_local) else "SHA-256 · GitHub",
+                                color = Muted, style = type.bodySmall)
+                        }
                     }
                     FlowRow {
-                        ToolButton("View on GitHub", Icons.AutoMirrored.Outlined.OpenInNew) { openWebLink(row.htmlUrl) }
+                        ToolButton(getString(R.string.view_github), Icons.AutoMirrored.Outlined.OpenInNew) { openWebLink(row.htmlUrl) }
                         uiState.sources.firstOrNull { it.repo.equals(row.sourceRepo, true) }?.let {
                             CreatorProfileButton(it, uiState)
                         }
@@ -907,8 +1018,8 @@ class MainActivity : ComponentActivity() {
                     HorizontalDivider(color = Line)
                 }
                 rows.forEach { row ->
-                    Text("${row.sourceName} · Release notes", style = type.titleSmall, color = OnSurface)
-                    Text(row.notes.ifBlank { "No release notes" }, color = Muted, style = type.bodyMedium)
+                    Text(getString(R.string.release_notes, row.sourceName), style = type.titleSmall, color = OnSurface)
+                    Text(row.notes.ifBlank { getString(R.string.no_release_notes) }, color = Muted, style = type.bodyMedium)
                 }
             }
         }
@@ -937,7 +1048,7 @@ class MainActivity : ComponentActivity() {
         if(showLogin) GitHubCodeDialog()
         else if(loginStatus.busy) {
             androidx.compose.runtime.LaunchedEffect(loginStatus.code) {
-                uiState=uiState.copy(message="GitHub sign-in pending. Waiting for approval.")
+                uiState=uiState.copy(message=getString(R.string.github_pending))
             }
         }
 
@@ -951,6 +1062,7 @@ class MainActivity : ComponentActivity() {
         if (showSettings) {
             SettingsDialog(
                 onSupport = openTips,
+                onChooseFolder = ::chooseFolder,
                 requestNotifications = {
                     if (android.os.Build.VERSION.SDK_INT < 33) {
                         openNotificationSettings()
@@ -974,6 +1086,20 @@ class MainActivity : ComponentActivity() {
                 },
             )
         }
+        pendingArchive?.let { request ->
+            ArchiveDialog(request, assessment(request), uiState.destinationName?.takeIf { folderReady == true },
+                dismiss = { pendingArchive = null }, choose = ::chooseFolder, confirm = {
+                    pendingArchive = null
+                    queueArchive(request)
+                })
+        }
+        if (storageChoice) StorageChoice(canBrowse, useDownloads = {
+            storageChoice = false
+            if (android.os.Build.VERSION.SDK_INT >= 29) useDestination(downloadsFolder())
+        }, browse = {
+            storageChoice = false
+            browseFolder()
+        }, dismiss = { storageChoice = false })
         if (showTips) TipJar(onDismiss = { showTips = false })
     }
 
@@ -987,12 +1113,23 @@ class MainActivity : ComponentActivity() {
     ) {
         val enabledRepos = remember(uiState.sources) { uiState.sources.filter { it.enabled }.map { it.repo }.toSet() }
         var filter by rememberSaveable { mutableStateOf<DeviceAdvisor.Match?>(null) }
-        val visibleReleases = remember(uiState.releases,enabledRepos,uiState.deviceProfile,uiState.searchQuery,uiState.stableOnly,uiState.recommendedOnly,uiState.mostRecentOnly,filter) {
-            DeviceAdvisor.eligible(uiState.releases.filter { it.sourceRepo in enabledRepos },deviceProfile,
-                uiState.stableOnly,uiState.recommendedOnly,uiState.mostRecentOnly,uiState.searchQuery.trim(), filter = filter)
+        var matchesOnly by rememberSaveable { mutableStateOf(false) }
+        val index = remember(uiState.releases, enabledRepos, uiState.deviceProfile) {
+            DeviceAdvisor.Catalog(uiState.releases.filter { it.sourceRepo in enabledRepos }, deviceProfile)
         }
+        val (catalog, matched) = remember(index, uiState.searchQuery,
+            uiState.stableOnly, uiState.recommendedOnly, uiState.mostRecentOnly, filter) {
+            index.select(uiState.stableOnly, uiState.recommendedOnly, uiState.mostRecentOnly,
+                uiState.searchQuery.trim(), filter)
+        }
+        val matches = remember(matched) { matched.sumOf { it.assets.size } }
+        val limitToMatches = matchesOnly && live == null && filter == null
+        val visibleReleases = if (limitToMatches) matched else catalog
         var creators by rememberSaveable { mutableStateOf(false) }
         val listState = rememberLazyListState()
+        androidx.compose.runtime.LaunchedEffect(filter, limitToMatches, uiState.searchQuery) {
+            if (filter != null || limitToMatches || uiState.searchQuery.isNotEmpty()) listState.scrollToItem(0)
+        }
         val choosing = live?.action == GuideAction.CREATORS
         val folder = live?.action == GuideAction.FOLDER
         val focused = live?.pick?.takeIf { live.needsDownload || live.needsLibrary }
@@ -1001,17 +1138,18 @@ class MainActivity : ComponentActivity() {
         }
         var showSetup by rememberSaveable { mutableStateOf(false) }
         val count = remember(visibleReleases) { visibleReleases.sumOf { it.assets.size } }
-        if (creators) CatalogDialog(if (uiState.ramboMode) "Crew" else "Creators", { creators = false },
+        if (creators) CatalogDialog(if (uiState.ramboMode) getString(R.string.crew) else getString(R.string.creators), { creators = false },
             guide = live, highlightDone = choosing, onDone = { creators = false; live?.creatorsDone?.invoke() }) {
-            if (choosing) Text("Keep the suggested creators or choose your own. Tap Done when you’re ready.",
+            if (choosing) Text(getString(if (DriverCatalog.recommended(deviceProfile).isEmpty())
+                R.string.who_to_follow else R.string.creator_prompt),
                 color = Accent, style = type.bodyMedium)
-            else ToolButton("Add own", Icons.Outlined.Add, action = onAddSource)
+            else ToolButton(getString(R.string.add_own), Icons.Outlined.Add, action = onAddSource)
             CreatorDirectory()
         }
-        if (showSetup) CatalogDialog("Filters & folder", { showSetup = false }, guide = live) {
+        if (showSetup) CatalogDialog(getString(R.string.filters_folder), { showSetup = false }, guide = live) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(uiState.deviceProfile, Modifier.weight(1f), style = type.titleMedium, color = OnSurface)
-                MatchSelector(filter) { filter = it }
+                Text(displayGpu(uiState.deviceProfile), Modifier.weight(1f), style = type.titleMedium, color = OnSurface)
+                MatchSelector(filter) { filter = it; matchesOnly = false }
             }
             FilterControls()
             HorizontalDivider(color = Line)
@@ -1021,127 +1159,172 @@ class MainActivity : ComponentActivity() {
             OlderReleases()
         }
 
-        Box(modifier) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                state = listState,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        BoxWithConstraints(Modifier.fillMaxWidth()) {
-                            val stacked = maxWidth < 285.dp + 260.dp * LocalDensity.current.fontScale
-                            @Composable fun Search(modifier: Modifier) {
-                                SearchField(uiState.searchQuery, {
-                                    if (live != null) pauseGuide()
-                                    uiState = uiState.copy(searchQuery = it)
-                                }, "Search drivers", modifier)
+        var showDevice by rememberSaveable { mutableStateOf(false) }
+        if (showDevice) CatalogDialog(getString(R.string.device_details), { showDevice = false }) {
+            DeviceDetails(detectedDeviceProfile, deviceProfile, uiState)
+            DestinationCard(onChooseFolder)
+        }
+        BoxWithConstraints(modifier) {
+            val wide = maxWidth >= 736.dp * LocalDensity.current.fontScale && maxHeight >= 260.dp
+            val columnWidth = (maxWidth * .32f).coerceIn(245.dp, 326.dp)
+            val narrow = maxWidth < 550.dp * LocalDensity.current.fontScale
+            var showSearch by rememberSaveable { mutableStateOf(false) }
+            val toolbar = @Composable {
+                FlowRow(itemVerticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ToolButton(if (uiState.ramboMode) getString(R.string.crew) else getString(R.string.creators), Icons.Outlined.Group, guided = choosing) {
+                        creators = true
+                    }
+                    ToolButton(getString(R.string.filters), Icons.Outlined.Tune,
+                        filter != null || uiState.mostRecentOnly || !uiState.recommendedOnly || !uiState.stableOnly) {
+                        if (live != null) pauseGuide()
+                        showSetup = true
+                    }
+                    if (!wide && narrow && focused == null && !choosing && !folder) {
+                        IconButton(modifier = Modifier.focusOutline(), onClick = {
+                            showSearch = !(showSearch || uiState.searchQuery.isNotEmpty())
+                            if (!showSearch) uiState = uiState.copy(searchQuery = "")
+                        }) {
+                            Icon(if (showSearch || uiState.searchQuery.isNotEmpty()) Icons.Outlined.Close else Icons.Outlined.Search,
+                                if (showSearch || uiState.searchQuery.isNotEmpty()) getString(R.string.clear_search) else getString(R.string.search_drivers), tint = OnSurface)
+                        }
+                    }
+                }
+            }
+            val overview = @Composable {
+                DeviceOverview(uiState, folderReady, wide, folder,
+                    enabledRepos.size, onChooseFolder, { refreshCatalog() }, { showDevice = true })
+            }
+            val search = @Composable {
+                SearchField(uiState.searchQuery, {
+                    if (live != null) pauseGuide()
+                    uiState = uiState.copy(searchQuery = it.take(120))
+                }, getString(R.string.search_drivers), Modifier.fillMaxWidth())
+            }
+            val heading = @Composable {
+                FlowRow(Modifier.fillMaxWidth().heightIn(min = 40.dp), horizontalArrangement = Arrangement.SpaceBetween,
+                    itemVerticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.padding(end = 6.dp)) {
+                        Text(if (focused != null) getString(R.string.tour_suggestion) else getString(R.string.driver_releases), color = OnSurface,
+                            style = if (wide) type.headlineSmall else type.titleLarge)
+                        if (focused == null && live?.action != GuideAction.NO_MATCH) {
+                            val summary = listOfNotNull(
+                                getString(R.string.file_count, count), filter?.filter?.let { getString(it) },
+                                if (!uiState.recommendedOnly) getString(R.string.all_gpus) else null,
+                                if (uiState.mostRecentOnly) getString(R.string.latest_only) else null,
+                            ).joinToString("    ")
+                            Text(summary, color = Muted, style = type.bodySmall)
+                        }
+                    }
+                    if (live == null) {
+                        if (filter != null) ToolButton(getString(R.string.clear_match), Icons.Outlined.Close) { filter = null }
+                        else if (matches > 0 || matchesOnly) FilterChip(
+                            selected = matchesOnly, onClick = { matchesOnly = !matchesOnly },
+                            modifier = Modifier.focusOutline(),
+                            label = { Text(getString(R.string.match_count, matches)) },
+                            leadingIcon = { Icon(if (matchesOnly) Icons.Outlined.Check else Icons.Outlined.Memory, null, Modifier.size(18.dp)) },
+                        )
+                    }
+                }
+            }
+            Row(Modifier.fillMaxSize()) {
+                if (wide) Column(Modifier.width(columnWidth)
+                    .fillMaxHeight().verticalScroll(rememberScrollState()).padding(start = 16.dp, top = 14.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    overview()
+                    toolbar()
+                    if (focused == null) search()
+                    if (uiState.sourceErrors.isNotEmpty()) SourceFailures()
+                }
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        state = listState,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                if (!wide) {
+                                    overview()
+                                    if (focused == null && !choosing && !folder) {
+                                        if (narrow) {
+                                            toolbar()
+                                            if (showSearch || uiState.searchQuery.isNotEmpty()) search()
+                                        } else Row(verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Box(Modifier.weight(1f)) { search() }
+                                            toolbar()
+                                        }
+                                    } else toolbar()
+                                }
+                                heading()
+                                compare?.takeIf { live == null }?.let { first ->
+                                    Row(Modifier.fillMaxWidth().background(AccentDim, MaterialTheme.shapes.medium).padding(horizontal = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically) {
+                                        Text(getString(R.string.compare_hint, first.sourceName), Modifier.weight(1f), color = OnSurface, style = type.bodySmall)
+                                        TextButton(onClick = { compare = null }) { Text(getString(R.string.clear)) }
+                                    }
+                                }
+                                if (!wide && uiState.sourceErrors.isNotEmpty()) SourceFailures()
                             }
-                            @Composable fun Refresh() {
-                                IconButton(onClick = { refreshCatalog() }, enabled = uiState.loadingState != LoadingState.LOADING) {
-                                    Icon(Icons.Outlined.Refresh, "Refresh", tint = if (uiState.loadingState == LoadingState.LOADING) Muted.copy(.45f) else Muted)
+                        }
+                        if (focused != null) {
+                            item(key = focused.asset.archiveKey) {
+                                ReleaseCard(focused.release, live)
+                                if (live.action != GuideAction.TRANSFER) {
+                                    ToolButton(getString(R.string.try_another), Icons.Outlined.Refresh, action = live.another)
                                 }
                             }
-                            @Composable fun Tools() {
-                                FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
-                                    ToolButton(if (uiState.ramboMode) "Crew" else "Creators",
-                                        Icons.Outlined.Group, guided = choosing) { creators = true }
-                                    ToolButton("Filters", Icons.Outlined.Tune,
-                                        filter != null || uiState.mostRecentOnly || !uiState.recommendedOnly || !uiState.stableOnly) {
-                                        if (live != null) pauseGuide()
-                                        showSetup = true
+                        } else if (live?.action == GuideAction.NO_MATCH) {
+                            item {
+                                Column(Modifier.fillMaxWidth().background(Panel, MaterialTheme.shapes.large).padding(20.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text(getString(R.string.no_match), style = type.titleLarge, color = OnSurface)
+                                    Text(getString(when {
+                                        detectedDeviceProfile.hasArmModel -> R.string.panvk_check
+                                        SimpleAdvice.hardware(detectedDeviceProfile) != SimpleAdvice.Hardware.SUPPORTED -> R.string.no_confirmed_gpu
+                                        enabledRepos.isEmpty() -> R.string.choose_creators
+                                        else -> R.string.no_stable_match
+                                    }), style = type.bodyMedium, color = Muted)
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        ToolButton(getString(R.string.browse_drivers), Icons.Outlined.Layers, action = live.skip)
+                                        if (enabledRepos.isNotEmpty()) ToolButton(getString(R.string.check_again), Icons.Outlined.Refresh, action = live.retry)
+                                        live.previous?.let { ToolButton(getString(R.string.previous_driver), Icons.AutoMirrored.Outlined.ArrowBack, action = it) }
                                     }
                                 }
                             }
-                            if (stacked) {
-                                Column {
-                                    Row(verticalAlignment = Alignment.CenterVertically) { Search(Modifier.weight(1f)); Refresh() }
-                                    Tools()
-                                }
-                            } else {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Search(Modifier.weight(1f))
-                                    Tools()
-                                    Refresh()
-                                }
+                        } else if (live?.action == GuideAction.CHECKING || uiState.loadingState == LoadingState.LOADING && uiState.releases.isEmpty()) {
+                            item { LoadingCard() }
+                        } else if (visibleReleases.isEmpty()) {
+                            if (uiState.sourceErrors.isEmpty() || uiState.releases.isNotEmpty()) item {
+                                EmptyCard(filter != null || matchesOnly, disabled = enabledRepos.isEmpty(),
+                                    openCreators = { creators = true }, clear = { filter = null; matchesOnly = false })
                             }
+                        } else {
+                            items(visibleReleases, key = { "${it.sourceRepo}:${it.tag}" }) { release -> ReleaseCard(release, live) }
                         }
-                        if (folder || uiState.destinationName == null && live == null) {
-                            Row(Modifier.fillMaxWidth().guideTarget(folder).clip(MaterialTheme.shapes.medium).background(AccentDim)
-                                .clickable(onClick = onChooseFolder).padding(horizontal = 14.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Outlined.FolderOpen, null, tint = Accent)
-                                Column(Modifier.weight(1f)) {
-                                    Text(if (uiState.ramboMode && !folder) "Choose a landing zone" else "Choose a folder", style = type.labelLarge, color = Accent)
-                                    Text(if (folder && uiState.destinationName != null) "Choose your folder again to restore access." else "Downloads are organized by creator.", style = type.bodySmall, color = OnSurface)
-                                }
-                                Icon(Icons.Outlined.ChevronRight, null, tint = Accent)
-                            }
-                        }
-                        if (uiState.loadingState == LoadingState.LOADING) LinearProgressIndicator(Modifier.fillMaxWidth())
-                        val label = when {
-                            focused != null -> detectedDeviceProfile.label
-                            enabledRepos.isEmpty() -> "Choose creators to see releases"
-                            !uiState.recommendedOnly -> "All Android drivers"
-                            deviceProfile.adrenoGeneration == null -> "All GPUs"
-                            else -> uiState.deviceProfile
-                        }
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 3.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Outlined.Memory, null, Modifier.size(18.dp), tint = Accent)
-                            val summary = if (focused != null) "$label  ·  Walkthrough suggestion"
-                            else listOfNotNull(label, filter?.filter, if (count == 1) "1 file" else "$count files",
-                                if (uiState.mostRecentOnly) "Latest only" else null).joinToString("  ·  ")
-                            Text(summary, Modifier.weight(1f), style = type.labelMedium, color = Muted)
-                            if (filter != null && focused == null) TextButton(onClick = { filter = null }) { Text("Clear match") }
-                        }
-                        compare?.takeIf { live == null }?.let { first ->
-                            Row(Modifier.fillMaxWidth().background(AccentDim, MaterialTheme.shapes.medium).padding(horizontal = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                Text("Comparing ${first.sourceName} · Tap Compare on another release", Modifier.weight(1f), color = OnSurface, style = type.bodySmall)
-                                TextButton(onClick = { compare = null }) { Text("Clear") }
-                            }
-                        }
-                        if (uiState.sourceErrors.isNotEmpty()) SourceFailures()
-                    }
-                }
-                if (focused != null) {
-                    item(key = focused.asset.archiveKey) {
-                        ReleaseCard(focused.release, live)
-                        if (live.action != GuideAction.TRANSFER) {
-                            ToolButton("Try another", Icons.Outlined.Refresh, action = live.another)
+                        if (live == null && enabledRepos.isNotEmpty()) item {
+                            OlderReleases()
+                            uiState.lastChecked?.let { Text(getString(R.string.last_refresh, formatDate(it)), color = Muted, fontSize = 12.sp) }
+                            val limit = uiState.rateLimitRemaining?.let { getString(R.string.api_remaining, it) }
+                                ?: getString(R.string.public_github)
+                            Text(limit, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 12.dp))
+                            StudioCredit()
                         }
                     }
-                } else if (live?.action == GuideAction.NO_MATCH) {
-                    item { ToolButton("Check again", Icons.Outlined.Refresh, action = live.retry) }
-                } else if (live?.action == GuideAction.CHECKING || uiState.loadingState == LoadingState.LOADING && uiState.releases.isEmpty()) {
-                    item { LoadingCard() }
-                } else if (visibleReleases.isEmpty()) {
-                    if (uiState.sourceErrors.isEmpty() || uiState.releases.isNotEmpty()) item { EmptyCard(filter != null) { filter = null } }
-                } else {
-                    items(visibleReleases, key = { "${it.sourceRepo}:${it.tag}" }) { release -> ReleaseCard(release, live) }
-                }
-                if (focused == null) item {
-                    OlderReleases()
-                    uiState.lastChecked?.let { Text("Last complete refresh: ${formatDate(it)}", color = Muted, fontSize = 12.sp) }
-                    val limit = uiState.rateLimitRemaining?.let { "$it GitHub API requests remaining this hour" }
-                        ?: "Public GitHub releases • no account required"
-                    Text(limit, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 12.dp))
-                    StudioCredit()
+                    VisibleScrollIndicator(
+                        listState = listState,
+                        modifier = Modifier.align(Alignment.CenterEnd).padding(vertical = 16.dp, horizontal = 4.dp),
+                    )
                 }
             }
-            VisibleScrollIndicator(
-                listState = listState,
-                modifier = Modifier.align(Alignment.CenterEnd).padding(vertical = 16.dp, horizontal = 4.dp),
-            )
         }
     }
 
     @Composable
     private fun OlderReleases() {
         val enabled = depth < 16 && uiState.loadingState != LoadingState.LOADING
-        val label = if (depth == 16) "96 per source" else "Older releases"
+        val label = if (depth == 16) getString(R.string.source_limit) else getString(R.string.older_releases)
         val loadMore: () -> Unit = {
             depth = minOf(16, depth * 2)
             refreshCatalog()
@@ -1160,8 +1343,8 @@ class MainActivity : ComponentActivity() {
                     .clip(MaterialTheme.shapes.extraLarge).background(Panel)) {
                     Row(Modifier.padding(horizontal = 18.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(title, Modifier.weight(1f), style = type.titleLarge, color = OnSurface)
-                        if (guide != null) TextButton(onClick = { dismiss(); guide.skip() }) { Text("Skip") }
-                        TextButton(onClick = onDone, modifier = Modifier.guideTarget(highlightDone)) { Text("Done") }
+                        if (guide != null) TextButton(onClick = { dismiss(); guide.skip() }) { Text(getString(R.string.skip)) }
+                        TextButton(onClick = onDone, modifier = Modifier.guideTarget(highlightDone)) { Text(getString(R.string.done)) }
                     }
                     HorizontalDivider(color = Line)
                     val scroll = rememberLazyListState()
@@ -1173,42 +1356,6 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-        }
-    }
-
-    @Composable
-    private fun VisibleScrollIndicator(
-        listState: androidx.compose.foundation.lazy.LazyListState,
-        modifier: Modifier = Modifier,
-    ) {
-        val trackColor = Line.copy(alpha = .7f)
-        val thumbColor = Muted.copy(alpha = .75f)
-        Canvas(modifier.width(3.dp).fillMaxHeight()) {
-            val layout = listState.layoutInfo
-            val totalItems = layout.totalItemsCount
-            val visibleItems = layout.visibleItemsInfo
-            if (visibleItems.isEmpty() || totalItems == 0 || (!listState.canScrollForward && !listState.canScrollBackward)) return@Canvas
-
-            val visibleFraction = if (totalItems == 1) {
-                (layout.viewportSize.height.toFloat() / visibleItems.single().size.coerceAtLeast(1)).coerceIn(.1f, 1f)
-            } else (visibleItems.size.toFloat() / totalItems).coerceIn(.12f, .72f)
-            val thumbHeight = (size.height * visibleFraction).coerceAtLeast(32.dp.toPx()).coerceAtMost(size.height)
-            val firstItem = visibleItems.firstOrNull()
-            val itemProgress = if (firstItem == null || firstItem.size == 0) 0f
-                else (-firstItem.offset.toFloat() / firstItem.size).coerceIn(0f, 1f)
-            val maxFirstIndex = (totalItems - visibleItems.size).coerceAtLeast(1)
-            val progress = if (totalItems == 1 && firstItem != null) {
-                (-firstItem.offset.toFloat() / (firstItem.size - layout.viewportSize.height).coerceAtLeast(1)).coerceIn(0f, 1f)
-            } else ((listState.firstVisibleItemIndex + itemProgress) / maxFirstIndex).coerceIn(0f, 1f)
-            val thumbTop = (size.height - thumbHeight) * progress
-
-            drawRoundRect(color = trackColor, cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.width / 2f))
-            drawRoundRect(
-                color = thumbColor,
-                topLeft = Offset(0f, thumbTop),
-                size = Size(size.width, thumbHeight),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.width / 2f),
-            )
         }
     }
 
@@ -1225,9 +1372,10 @@ class MainActivity : ComponentActivity() {
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(if (uiState.ramboMode) "EXTRACTION POINT" else "DOWNLOAD FOLDER", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(if (uiState.ramboMode) getString(R.string.extraction_point) else getString(R.string.folder).uppercase(), color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     Text(
-                        uiState.destinationName ?: if (uiState.ramboMode) "Choose a landing zone" else "Choose a folder",
+                        if (folderReady == false && uiState.destinationName != null) getString(R.string.reconnect_name, uiState.destinationName)
+                        else uiState.destinationName ?: if (uiState.ramboMode) getString(R.string.landing_zone) else getString(R.string.choose_folder),
                         color = OnSurface,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
@@ -1241,29 +1389,29 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun AutoUpdateRow() {
-        CheckRow(if (uiState.ramboMode) "Auto-deploy updates" else "Automatic updates",
-            if (uiState.ramboMode) "Call for reinforcements every 12 hours" else "Check selected creators every 12 hours",
+        CheckRow(if (uiState.ramboMode) getString(R.string.auto_deploy) else getString(R.string.automatic_updates),
+            if (uiState.ramboMode) getString(R.string.reinforcements) else getString(R.string.check_every_twelve),
             uiState.autoUpdate, ::setAutoUpdate)
     }
 
     @Composable
     private fun FilterControls() {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            CheckRow("Hide GitHub prereleases", "Use the creator’s release label for browsing and updates", uiState.stableOnly) { enabled ->
+            CheckRow(getString(R.string.hide_prereleases), getString(R.string.label_for_updates), uiState.stableOnly) { enabled ->
                 preferences.stableOnly = enabled
                 uiState = uiState.copy(stableOnly = enabled)
             }
             CheckRow(
-                title = if (uiState.ramboMode) "Recommended loadout" else "Recommended for your device",
-                detail = if (deviceProfile.adrenoGeneration == null) {
-                    "${uiState.deviceProfile} • GPU unknown, check each file"
-                } else "${uiState.deviceProfile} • hides known mismatches",
+                title = if (uiState.ramboMode) getString(R.string.recommended_gear) else getString(R.string.recommended_device),
+                detail = if (deviceProfile.adrenoGeneration == null && !deviceProfile.otherGpu)
+                    getString(R.string.gpu_unknown_requirements)
+                else getString(R.string.hides_known, displayGpu(uiState.deviceProfile)),
                 checked = uiState.recommendedOnly,
                 change = ::setRecommendedOnly,
             )
             CheckRow(
-                title = if (uiState.ramboMode) "Newest intel only" else "Show most recent only",
-                detail = if (uiState.ramboMode) "One field report per creator" else "One release per creator",
+                title = if (uiState.ramboMode) getString(R.string.newest_intel) else getString(R.string.most_recent_only),
+                detail = if (uiState.ramboMode) getString(R.string.field_per_creator) else getString(R.string.one_per_creator),
                 checked = uiState.mostRecentOnly,
                 change = ::setMostRecentOnly,
             )
@@ -1278,17 +1426,17 @@ class MainActivity : ComponentActivity() {
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        uiState.githubUser?.let { "@$it" } ?: if (uiState.ramboMode) "GitHub civilian" else "GitHub guest",
+                        uiState.githubUser?.let { "@$it" } ?: if (uiState.ramboMode) getString(R.string.github_civilian) else getString(R.string.github_guest),
                         color = OnSurface,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                     )
                     Text(
                         if (uiState.githubUser != null) {
-                            if (uiState.ramboMode) "Authenticated and carrying 5,000 requests per hour." else "Authenticated requests normally receive a 5,000-per-hour allowance."
+                            if (uiState.ramboMode) getString(R.string.signed_ammo) else getString(R.string.signed_allowance)
                         } else {
-                            if (uiState.ramboMode) "Sign in for more ammo: 60 becomes 5,000 requests per hour."
-                            else "Sign in to raise the usual public limit from 60 to 5,000 API requests per hour."
+                            if (uiState.ramboMode) getString(R.string.more_ammo)
+                            else getString(R.string.signin_benefit)
                         },
                         color = Muted,
                         fontSize = 12.sp,
@@ -1296,13 +1444,13 @@ class MainActivity : ComponentActivity() {
                 }
                 TextButton(
                     onClick = { if (uiState.githubUser == null) beginGitHubSignIn() else signOutGitHub() },
-                ) { Text(if(loginStatus.busy) "View code" else if (uiState.githubUser == null) "Sign in" else "Sign out") }
+                ) { Text(if(loginStatus.busy) getString(R.string.view_code) else if (uiState.githubUser == null) getString(R.string.sign_in) else getString(R.string.sign_out)) }
             }
             HorizontalDivider(color = Line)
             TextButton(onClick = { openProjectOnGitHub() }, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Outlined.StarOutline, null, Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Star Driver Driver on GitHub", style = type.labelLarge, modifier = Modifier.weight(1f, fill = false))
+                Text(getString(R.string.star_project), style = type.labelLarge, modifier = Modifier.weight(1f, fill = false))
                 Spacer(Modifier.width(8.dp))
                 Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, Modifier.size(16.dp))
             }
@@ -1321,29 +1469,29 @@ class MainActivity : ComponentActivity() {
             else picks.mapNotNull { pick -> uiState.sources.find { it.repo == pick.repo } }
         Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
             FlowRow {
-                ToolButton("Recommended", Icons.Outlined.AutoAwesome, !all && picks.isNotEmpty(), picks.isNotEmpty()) { all = false }
-                ToolButton("All creators", Icons.Outlined.Group, all || picks.isEmpty()) { all = true }
-                ToolButton("Suggest a creator", Icons.Outlined.AddComment) { suggest = true }
+                ToolButton(getString(R.string.recommended), Icons.Outlined.AutoAwesome, !all && picks.isNotEmpty(), picks.isNotEmpty()) { all = false }
+                ToolButton(getString(R.string.all_creators), Icons.Outlined.Group, all || picks.isEmpty()) { all = true }
+                ToolButton(getString(R.string.suggest_creator), Icons.Outlined.AddComment) { suggest = true }
             }
-            Text("Tap a name to follow or unfollow. The profile icon opens project details.", color = Muted, style = type.bodySmall)
+            Text(getString(R.string.profile_hint), color = Muted, style = type.bodySmall)
             sources.forEach { source -> androidx.compose.runtime.key(source.repo) { SourceToggle(source) } }
         }
         if(suggest) {
             var repo by rememberSaveable { mutableStateOf("") }
             val name=repo.trim().removePrefix("https://github.com/").removeSuffix("/")
-            AlertDialog(onDismissRequest={suggest=false},title={Text("Suggest a creator")},
+            AlertDialog(onDismissRequest={suggest=false},title={Text(getString(R.string.suggest_creator))},
                 text={Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text("Review a public issue on GitHub before submitting. Only the repository is filled in.")
-                    OutlinedTextField(repo,{repo=it.take(170)},singleLine=true,label={Text("owner/repository")})
+                    Text(getString(R.string.issue_intro))
+                    OutlinedTextField(repo,{repo=it.take(170)},singleLine=true,label={Text(getString(R.string.owner_repo))})
                 }},
                 confirmButton={TextButton(enabled=DriverCatalog.isValidRepo(name),onClick={
                     val url="$DRIVER_DRIVER_GITHUB/issues/new".toUri().buildUpon()
-                        .appendQueryParameter("title","Creator suggestion • $name")
-                        .appendQueryParameter("body","Please review https://github.com/$name/releases for the creator list.").build()
+                        .appendQueryParameter("title",getString(R.string.issue_title, name))
+                        .appendQueryParameter("body",getString(R.string.issue_body, name)).build()
                     suggest=false
-                    runCatching { startActivity(Intent(Intent.ACTION_VIEW,url)) }.onFailure { uiState=uiState.copy(message="Could not open GitHub.") }
-                }) {Text("Review on GitHub")}},
-                dismissButton={TextButton(onClick={suggest=false}) {Text("Cancel")}})
+                    runCatching { startActivity(Intent(Intent.ACTION_VIEW,url)) }.onFailure { uiState=uiState.copy(message=getString(R.string.github_failed)) }
+                }) {Text(getString(R.string.github_review))}},
+                dismissButton={TextButton(onClick={suggest=false}) {Text(getString(R.string.cancel))}})
         }
     }
 
@@ -1362,12 +1510,12 @@ class MainActivity : ComponentActivity() {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(9.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                         Text(source.displayName, color = OnSurface, style = type.titleMedium)
                         if (source.stars > 0) Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.StarOutline, "GitHub stars", Modifier.size(16.dp), tint = Muted)
+                            Icon(Icons.Outlined.StarOutline, getString(R.string.github_stars), Modifier.size(16.dp), tint = Muted)
                             Text(formatStars(source.stars), color = Muted, style = type.labelSmall)
                         }
                     }
                     Text(source.repo, color = Muted, style = type.bodySmall)
-                    DriverCatalog.curated.find { it.repo == source.repo }?.let { Text(it.description, color = Muted, style = type.bodySmall) }
+                    DriverCatalog.curated.find { it.repo == source.repo }?.let { Text(creatorSummary(it), color = Muted, style = type.bodySmall) }
                 }
                 androidx.compose.material3.Checkbox(checked = source.enabled, onCheckedChange = null)
             }
@@ -1382,17 +1530,17 @@ class MainActivity : ComponentActivity() {
         Column(Modifier.fillMaxWidth().clip(shape).background(if (uiState.ramboMode) Panel.copy(.91f) else Panel)
             .then(if (selected) Modifier.border(1.dp, Accent, shape) else Modifier)
             .padding(horizontal = 16.dp, vertical = 6.dp)) {
-            Row(Modifier.fillMaxWidth().clip(shape).clickable(role = Role.Button, onClickLabel = "Driver details") {
+            Row(Modifier.fillMaxWidth().focusOutline().clip(shape).clickable(role = Role.Button, onClickLabel = getString(R.string.driver_details)) {
                 releaseDetails = release
             }.padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 CreatorMark(release.sourceName)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(release.title, color = OnSurface, style = type.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text("${release.sourceName}  ·  ${formatDate(release.publishedAt)}" + if (release.prerelease) "  ·  Prerelease" else "",
+                    Text("${release.sourceName}  ·  ${formatDate(release.publishedAt)}" + if (release.prerelease) "  ·  " + getString(R.string.prerelease) else "",
                         style = type.bodySmall, color = if (release.prerelease) Warning else Muted)
                 }
-                Text(if (live != null || compare == null || selected) "Details" else "Compare", color = Accent, style = type.labelLarge)
+                Text(if (live != null || compare == null || selected) getString(R.string.details) else getString(R.string.compare), color = Accent, style = type.labelLarge)
                 Icon(Icons.Outlined.ChevronRight, null, tint = Accent, modifier = Modifier.size(18.dp))
             }
             release.assets.filter { live == null || !live.needsDownload && !live.needsLibrary || it.archiveKey == live.pick?.asset?.archiveKey }.forEach { asset ->
@@ -1410,17 +1558,22 @@ class MainActivity : ComponentActivity() {
         val downloaded = saved?.documentUri != null && status?.problem == false
         val replacement = saved == null && asset.downloadUrl in savedUrls
         val profile = if (live != null) detectedDeviceProfile else deviceProfile
-        val advice = remember(release, asset, profile) { DeviceAdvisor.advice(release, asset, profile) }
+        val request = archiveRequest(release, asset, replacement || status?.problem == true, guided = live != null)
+        val assessment = remember(request, profile, uiState.loadingState, uiState.sourceErrors, replacement) {
+            assessment(request)
+        }
+        val advice = assessment.match
         var explain by remember(asset.archiveKey) { mutableStateOf(false) }
         if (explain) AlertDialog(onDismissRequest = { explain = false },
-            title = { Text(advice.match.label) },
+            title = { Text(getString(advice.match.label)) },
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(profile.label, style = type.titleMedium, color = OnSurface)
+                Text(displayGpu(profile.label), style = type.titleMedium, color = OnSurface)
                 Text(asset.name)
-                Text(live?.pick?.takeIf { it.asset == asset }?.reason ?: advice.reason)
-                Text("This is a guide. Test with your game and emulator before replacing a working driver.")
+                Text(render(live?.pick?.takeIf { it.asset == asset }?.reason ?: advice.reason))
+                Text(render(assessment.checksum))
+                Text(getString(R.string.checksum_guide))
             } },
-            confirmButton = { TextButton(onClick = { explain = false }) { Text("Got it") } },
+            confirmButton = { TextButton(onClick = { explain = false }) { Text(getString(R.string.got_it)) } },
         )
         Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -1428,10 +1581,10 @@ class MainActivity : ComponentActivity() {
                 @Composable fun Tools() {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                         if (live != null && !live.needsLibrary && !live.needsDownload) return@FlowRow
-                        val label = if (saved == null) "Save for later" else "Saved"
-                        if (live == null) IconButton(onClick = {
+                        val label = if (saved == null) getString(R.string.save_for_later) else getString(R.string.view_library)
+                        if (live == null) IconButton(modifier = Modifier.focusOutline(), onClick = {
                             if (saved != null) {
-                                selectedTab = "My drivers"
+                                selectedTab = Destination.LIBRARY
                             } else {
                                 saveLibraryEntry(SavedDriver(asset, release.sourceRepo.substringBefore('/'),
                                     release.title, release.htmlUrl, savedAt = Instant.now().toString()), keepNotes = true)
@@ -1440,32 +1593,46 @@ class MainActivity : ComponentActivity() {
                             Icon(if (saved == null) Icons.Outlined.BookmarkBorder else Icons.Filled.Bookmark, label,
                                 tint = if (saved == null) Muted else Accent, modifier = Modifier.size(22.dp))
                         }
-                        if (downloading) TextButton(onClick = { work.cancelUniqueWork(asset.downloadUrl) }) { Text("Cancel") }
+                        if (downloading) TextButton(onClick = { work.cancelUniqueWork(asset.downloadUrl) }) { Text(getString(R.string.cancel)) }
                         else if (live?.needsLibrary == true) {
                             Icon(Icons.Outlined.CheckCircle, null, tint = Accent)
-                            Text("Saved", color = Accent, style = type.labelLarge)
+                            Text(getString(R.string.saved), color = Accent, style = type.labelLarge)
                         } else Button(
-                            modifier = Modifier.guideTarget(live != null),
+                            modifier = Modifier.focusOutline().guideTarget(live != null),
                             shape = MaterialTheme.shapes.small,
                             onClick = {
-                                if (live != null) live.pick?.let(live.download)
-                                else download(release.sourceRepo.substringBefore('/'), asset, release.title, release.htmlUrl, downloaded || replacement)
+                                when {
+                                    live != null -> live.pick?.let(live.download)
+                                    downloaded -> guideEntry = saved
+                                    assessment.needsReview || folderReady != true -> pendingArchive = request
+                                    else -> queueArchive(request)
+                                }
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = if (downloaded) Surface else Accent,
-                                contentColor = if (downloaded) OnSurface else MaterialTheme.colorScheme.onPrimary),
+                            colors = ButtonDefaults.buttonColors(containerColor = if (downloaded || live == null && assessment.needsReview) AccentDim else Accent,
+                                contentColor = if (downloaded || live == null && assessment.needsReview) Accent else MaterialTheme.colorScheme.onPrimary),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                         ) {
-                            Icon(if (downloaded) Icons.Outlined.Refresh else Icons.Outlined.Download, null, Modifier.size(18.dp))
+                            Icon(when {
+                                downloaded -> Icons.AutoMirrored.Outlined.MenuBook
+                                live == null && assessment.needsReview -> Icons.AutoMirrored.Outlined.FactCheck
+                                else -> Icons.Outlined.Download
+                            }, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(if (live != null) "Download" else if (uiState.ramboMode) if (downloaded) "Reload" else "Deploy" else if (downloaded) "Again" else "Download")
+                            Text(when {
+                                live != null -> getString(R.string.download)
+                                downloaded -> getString(asset.importAction)
+                                assessment.needsReview -> getString(assessment.action)
+                                uiState.ramboMode -> getString(R.string.deploy)
+                                else -> getString(R.string.download)
+                            })
                         }
                     }
                 }
                 Column {
                     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Column(Modifier.weight(1f).clip(MaterialTheme.shapes.small)
-                            .clickable(role = Role.Button, onClickLabel = "Explain GPU match") { explain = true }
+                        Column(Modifier.weight(1f).focusOutline().clip(MaterialTheme.shapes.small)
+                            .clickable(role = Role.Button, onClickLabel = getString(R.string.explain_match)) { explain = true }
                             .heightIn(min = 48.dp), verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)) {
                             Text(asset.name, color = OnSurface, style = type.labelLarge)
                             val tone = when (advice.match) {
@@ -1474,10 +1641,10 @@ class MainActivity : ComponentActivity() {
                                 else -> Muted
                             }
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                                if (downloaded) Icon(Icons.Outlined.CheckCircle, "Downloaded", Modifier.size(17.dp), tint = Accent)
+                                if (downloaded) Icon(Icons.Outlined.CheckCircle, getString(R.string.downloaded), Modifier.size(17.dp), tint = Accent)
                                 Text(formatBytes(asset.sizeBytes), color = Muted, style = type.bodySmall)
-                                Text(if (live?.pick?.asset == asset && advice.match == DeviceAdvisor.Match.UNKNOWN) "Unified build" else advice.match.label, color = tone, style = type.bodySmall)
-                                Icon(Icons.Outlined.Info, "Why this match?", Modifier.size(16.dp), tint = tone)
+                                Text(if (live?.pick?.asset == asset && advice.match == DeviceAdvisor.Match.UNKNOWN) getString(R.string.unified_build) else getString(advice.match.label), color = tone, style = type.bodySmall)
+                                Icon(Icons.Outlined.Info, getString(R.string.why_match), Modifier.size(16.dp), tint = tone)
                             }
                         }
                         if (!stacked) Tools()
@@ -1485,14 +1652,14 @@ class MainActivity : ComponentActivity() {
                     if (stacked) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) { Tools() }
                 }
             }
-            if (replacement) Text("New file at the same link. Your old copy and tests stay separate.", color = Warning, style = type.bodySmall)
-            if (status?.problem == true && live == null) TextButton(onClick = { selectedTab = "My drivers" }) { Text("Repair in My drivers") }
+            if (replacement) Text(getString(R.string.same_link), color = Warning, style = type.bodySmall)
+            if (status?.problem == true && live == null) TextButton(onClick = { selectedTab = Destination.LIBRARY }) { Text(getString(R.string.repair_library)) }
             if (downloading) {
                 val bytes = uiState.downloadProgress[asset.downloadUrl] ?: 0L
                 if (bytes == 0L) LinearProgressIndicator(Modifier.fillMaxWidth())
                 else LinearProgressIndicator(progress = { (bytes.toFloat() / asset.sizeBytes.coerceAtLeast(1)).coerceIn(0f, 1f) },
                     modifier = Modifier.fillMaxWidth())
-                Text(if (bytes == 0L) "Connecting…" else "${formatBytes(bytes)} / ${formatBytes(asset.sizeBytes)}", color = Accent, style = type.bodySmall)
+                Text(if (bytes == 0L) getString(R.string.connecting) else "${formatBytes(bytes)} / ${formatBytes(asset.sizeBytes)}", color = Accent, style = type.bodySmall)
             }
         }
     }
@@ -1502,17 +1669,29 @@ class MainActivity : ComponentActivity() {
         val errors = uiState.sourceErrors
         var expanded by rememberSaveable { mutableStateOf(false) }
         Column(Modifier.fillMaxWidth().background(AccentDim, RoundedCornerShape(12.dp)).padding(12.dp)) {
-            val affected = if (errors.size == 1) "1 creator" else "${errors.size} creators"
-            Text("Couldn’t refresh $affected. Saved results may be out of date.", color = OnSurface, fontSize = 13.sp)
-            if (expanded) errors.forEach { (repo, failure) ->
-                Text("$repo • $failure", fontSize = 12.sp, color = OnSurface)
+            val affected = getString(R.string.affected_creators, errors.size)
+            Text(getString(R.string.refresh_failures, affected), color = OnSurface, fontSize = 13.sp)
+            val quota = errors.commonQuota()
+            if (quota != null && uiState.githubUser == null) {
+                Text(getString(R.string.signin_benefit), style = type.bodySmall, color = Muted)
+            }
+            if (expanded && quota == null) errors.forEach { (repo, failure) ->
+                Text("$repo • ${render(failure.message)}", fontSize = 12.sp, color = OnSurface)
             }
             FlowRow {
-                TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Hide details" else "Details") }
+                if (quota == null) {
+                    TextButton(onClick = { expanded = !expanded }) {
+                        Text(if (expanded) getString(R.string.hide_details) else getString(R.string.details))
+                    }
+                } else if (uiState.githubUser == null) {
+                    TextButton(onClick = ::beginGitHubSignIn) {
+                        Text(getString(if (loginStatus.busy) R.string.view_code else R.string.github_signin))
+                    }
+                }
                 TextButton(
                     onClick = { refreshCatalog(errors.keys) },
                     enabled = uiState.loadingState != LoadingState.LOADING,
-                ) { Text("Retry failed") }
+                ) { Text(getString(R.string.retry_failed)) }
             }
         }
     }
@@ -1523,7 +1702,7 @@ class MainActivity : ComponentActivity() {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 CircularProgressIndicator(color = Accent)
                 Spacer(Modifier.height(14.dp))
-                Text(if (uiState.ramboMode) "Calling in driver support…" else "Reading the latest GitHub releases…", color = Muted)
+                Text(if (uiState.ramboMode) getString(R.string.calling_support) else getString(R.string.reading_releases), color = Muted)
             }
         }
     }
@@ -1537,7 +1716,7 @@ class MainActivity : ComponentActivity() {
                     colors = ButtonDefaults.textButtonColors(containerColor = if (selected == null) Surface else AccentDim,
                         contentColor = if (selected == null) OnSurface else Accent),
                     contentPadding = PaddingValues(horizontal = 11.dp)) {
-                    Text(selected?.filter ?: "GPU match", style = type.labelLarge)
+                    Text(selected?.filter?.let { getString(it) } ?: getString(R.string.gpu_match), style = type.labelLarge)
                     Icon(Icons.Outlined.ExpandMore, null, Modifier.size(19.dp))
                 }
                 androidx.compose.material3.DropdownMenu(expanded, { expanded = false }) {
@@ -1545,7 +1724,7 @@ class MainActivity : ComponentActivity() {
                         DeviceAdvisor.Match.UNIVERSAL, DeviceAdvisor.Match.EXPERIMENTAL, DeviceAdvisor.Match.UNKNOWN)
                     filters.forEach { option ->
                         androidx.compose.material3.DropdownMenuItem(
-                            text = { Text(option?.filter ?: "All matches") },
+                            text = { Text(option?.filter?.let { getString(it) } ?: getString(R.string.all_matches)) },
                             trailingIcon = { if (option == selected) Icon(Icons.Outlined.Check, null, tint = Accent) },
                             onClick = { change(option); expanded = false },
                         )
@@ -1556,14 +1735,26 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun EmptyCard(filtered: Boolean, clear: () -> Unit) {
+    private fun EmptyCard(filtered: Boolean, disabled: Boolean, openCreators: () -> Unit, clear: () -> Unit) {
         Column(
             Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(20.dp)).padding(30.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(if (uiState.ramboMode) "No drivers survived the filter" else "No matching drivers", color = OnSurface, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-            if (filtered) TextButton(onClick = clear) { Text("Clear GPU filter") }
-            else Text(if (uiState.ramboMode) "Recruit a creator or clear the recon field." else "Enable a creator or clear your search.", color = Muted, fontSize = 12.sp)
+            Text(if (uiState.ramboMode) getString(R.string.no_survivors) else getString(R.string.no_drivers), color = OnSurface, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(8.dp))
+            if (disabled) {
+                val explanation = when {
+                    detectedDeviceProfile.hasArmModel -> R.string.panvk_check
+                    detectedDeviceProfile.label == "Virtual GPU" || detectedDeviceProfile.otherGpu ||
+                        detectedDeviceProfile.legacyAdreno -> R.string.no_confirmed_gpu
+                    detectedDeviceProfile.adrenoGeneration == null -> R.string.identify_manually
+                    else -> R.string.choose_creators
+                }
+                Text(getString(explanation), color = Muted, style = type.bodyMedium)
+                Spacer(Modifier.height(10.dp))
+                ToolButton(getString(R.string.creators), Icons.Outlined.Group, selected = true, action = openCreators)
+            } else if (filtered) TextButton(onClick = clear) { Text(getString(R.string.clear_gpu_filter)) }
+            else Text(if (uiState.ramboMode) getString(R.string.recruit_creator) else getString(R.string.enable_or_clear), color = Muted, fontSize = 12.sp)
         }
     }
 
@@ -1575,16 +1766,16 @@ class MainActivity : ComponentActivity() {
     ) {
         AlertDialog(
             onDismissRequest = onDismiss,
-            title = { Text("Add your own creator") },
+            title = { Text(getString(R.string.add_creator_title)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("1. Open the creator's public GitHub repository.")
-                    Text("2. Copy the part after github.com — for example owner/repository.")
-                    Text("3. The repository must publish driver archives under Releases. Driver Driver will list them and save downloads inside that creator's own folder.")
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(getString(R.string.open_repo))
+                    Text(getString(R.string.copy_repo))
+                    Text(getString(R.string.repo_needs_releases))
                 }
             },
-            confirmButton = { TextButton(onClick = onContinue) { Text("Continue") } },
-            dismissButton = { TextButton(onClick = onDoNotShowAgain) { Text("Don't show again") } },
+            confirmButton = { TextButton(onClick = onContinue) { Text(getString(R.string.continue_action)) } },
+            dismissButton = { TextButton(onClick = onDoNotShowAgain) { Text(getString(R.string.do_not_show)) } },
         )
     }
 
@@ -1593,15 +1784,15 @@ class MainActivity : ComponentActivity() {
         var value by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = onDismiss,
-            title = { Text("Add a GitHub creator") },
+            title = { Text(getString(R.string.add_github_creator)) },
             text = {
-                Column {
-                    Text("Driver Driver will read public releases and list ZIP/adpkg assets.")
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(getString(R.string.list_assets))
                     Spacer(Modifier.height(14.dp))
                     OutlinedTextField(
                         value = value,
                         onValueChange = { value = it },
-                        label = { Text("owner/repository") },
+                        label = { Text(getString(R.string.owner_repo)) },
                         placeholder = { Text("creator/Driver-Releases") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -1609,35 +1800,38 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             },
-            confirmButton = { TextButton(onClick = { onAdd(value) }) { Text("Add source") } },
-            dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+            confirmButton = { TextButton(onClick = { onAdd(value) }) { Text(getString(R.string.add_source)) } },
+            dismissButton = { TextButton(onClick = onDismiss) { Text(getString(R.string.cancel)) } },
         )
     }
 
     @Composable
     private fun GitHubCodeDialog() {
-        val status=loginStatus
+        val status = loginStatus
+        var browserUnavailable by remember(status.code) { mutableStateOf(false) }
         val hide = { showLogin=false; login.acknowledge() }
-        AlertDialog(onDismissRequest=hide, title={Text("GitHub sign-in")},
+        AlertDialog(onDismissRequest=hide, title={Text(getString(R.string.github_signin))},
             text={
                 Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                     status.code?.let { code ->
-                        Text("Open GitHub and enter this code. Return here after approval.")
+                        Text(getString(R.string.enter_code))
                         Text(code.userCode,color=Accent,fontSize=23.sp,fontWeight=FontWeight.Bold)
                         Button(onClick={
-                            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("GitHub code",code.userCode))
-                            runCatching { startActivity(Intent(Intent.ACTION_VIEW,"https://github.com/login/device".toUri())) }
-                                .onFailure { uiState=uiState.copy(message="Open github.com/login/device in your browser.") }
-                        }) { Text("Copy code & open GitHub") }
-                        TextButton(onClick={ login.checkApproval() }) { Text("I've authorized") }
+                            val copied = copyText(getString(R.string.github_code), code.userCode, sensitive = true)
+                            browserUnavailable = !copied || runCatching {
+                                startActivity(Intent(Intent.ACTION_VIEW, "https://github.com/login/device".toUri()))
+                            }.isFailure
+                        }) { Text(getString(R.string.copy_code_github)) }
+                        if (browserUnavailable) Text(getString(R.string.login_browser), color = Warning)
+                        TextButton(onClick={ login.checkApproval() }) { Text(getString(R.string.authorized)) }
                     }
                     if(status.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Text(status.message.orEmpty())
+                    status.message?.let { Text(render(it)) }
                 }
             },
-            confirmButton={TextButton(onClick=hide) { Text(if(status.failed) "Close" else "Hide") }},
+            confirmButton={TextButton(onClick=hide) { Text(if(status.failed) getString(R.string.close) else getString(R.string.hide)) }},
             dismissButton={TextButton(onClick={ if(status.failed) login.start() else login.cancel() }) {
-                Text(if(status.failed) "Retry" else "Cancel sign-in")
+                Text(if(status.failed) getString(R.string.retry) else getString(R.string.cancel_login))
             }})
     }
 
@@ -1662,66 +1856,66 @@ class MainActivity : ComponentActivity() {
     private fun DriverHelpDialog(onDismiss: () -> Unit, replay: () -> Unit) {
         AlertDialog(
             onDismissRequest = onDismiss,
-            title = { Text("Driver help") },
+            title = { Text(getString(R.string.driver_help)) },
             text = {
                 DialogList(14.dp) {
                     item {
                         HelpSection(
-                            "Why would I use another driver?",
-                            "Android emulators can load a user-space graphics driver instead of the phone's system Vulkan driver. A newer Turnip driver can fix rendering, improve compatibility, or improve performance—but the system driver may still be best for some games.",
+                            getString(R.string.help_why),
+                            getString(R.string.help_why_body),
                         )
                     }
                     item {
                         HelpSection(
-                            "Where do I start?",
-                            "Switch to Simple in Settings for a guided download. In Advanced, choose a folder in Filters, open Details to read the release notes and download one archive. Find the Install guide in My drivers.",
+                            getString(R.string.help_start),
+                            getString(R.string.help_start_body),
                         )
                     }
                     item {
                         HelpSection(
-                            "How do I keep track of a driver?",
-                            "Tap the bookmark beside Download to save the file for later. In My drivers, tap the pin to keep a favorite at the top. Use Log test to record which game and emulator you tried.",
+                            getString(R.string.help_keep),
+                            getString(R.string.help_keep_body),
                         )
                     }
                     item {
                         HelpSection(
-                            "How can I tell if a file fits my GPU?",
-                            "On Drivers, open Filters → GPU match. Exact GPU means the model is named. Family covers a range such as 7xx. Unified covers several models. Tap the filename or match label for details. Check the creator’s notes before trying an experimental or unclear build.",
+                            getString(R.string.help_match),
+                            getString(R.string.help_match_body),
                         )
                     }
                     item {
                         HelpSection(
-                            "What if a file moved or changed?",
-                            "Open My drivers and tap Show problems only. Relink a moved file if you have the original. Driver Driver checks it before linking. Download a new copy keeps the old file. If a creator replaced the upload, download it separately and test it again.",
+                            getString(R.string.help_move),
+                            getString(R.string.help_move_body),
                         )
                     }
                     item {
                         HelpSection(
-                            "Does Driver Driver install it?",
-                            "No. Driver Driver safely organizes downloads by creator. Your emulator installs and selects the driver. This keeps one app from changing another app's files behind your back.",
+                            getString(R.string.help_install),
+                            getString(R.string.help_install_body),
                         )
                     }
                     item {
                         HelpSection(
-                            "What if it crashes or looks wrong?",
-                            "Switch that game back to the system driver or your last known-good driver, restart the emulator, and clear only that game's shader cache if the emulator provides that option. Then test one different driver. Do not clear the emulator's app data, saves, or global folders.",
+                            getString(R.string.help_recover),
+                            getString(R.string.help_recover_body),
                         )
                     }
                     item {
                         HelpSection(
-                            "How do I update Driver Driver?",
-                            "Open Settings → App updates and tap Check now. Tap the new version to read the GitHub release, download its APK and choose Update. Enable Android alerts here if you want a notification while the app is closed. Driver downloads have their own switch.",
+                            getString(R.string.help_update),
+                            getString(R.string.help_update_body),
                         )
                     }
                     item {
                         HelpSection(
-                            "One driver is not best for everything",
-                            "Driver compatibility depends on the GPU, Android version, emulator, and game. Pre-release, A8xx-only, GMEM, sysmem, and experimental packages can behave differently. Keep a known-good package and change only one variable at a time.",
+                            getString(R.string.help_compare),
+                            getString(R.string.help_compare_body),
                         )
                     }
                     item {
                         Text(
-                            "Driver Driver downloads emulator packages only. It does not flash system, Magisk, or recovery drivers.",
+                            getString(R.string.help_scope),
                             color = Warning,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -1729,8 +1923,8 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = onDismiss) { Text("Got it") } },
-            dismissButton = { TextButton(onClick = replay) { Text("Start walkthrough") } },
+            confirmButton = { TextButton(onClick = onDismiss) { Text(getString(R.string.got_it)) } },
+            dismissButton = { TextButton(onClick = replay) { Text(getString(R.string.start_tour)) } },
         )
     }
 
@@ -1745,12 +1939,13 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun SettingsDialog(
         requestNotifications: () -> Unit, onDismiss: () -> Unit, onAddSource: () -> Unit, onSupport: () -> Unit,
+        onChooseFolder: () -> Unit,
     ) {
         var directory by rememberSaveable { mutableStateOf(false) }
         Dialog(onDismissRequest = onDismiss, properties = DialogProperties(
             usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
         )) {
-            if (directory) CatalogDialog("Creators", { directory = false }) { CreatorDirectory(startWithAll = true) }
+            if (directory) CatalogDialog(getString(R.string.creators), { directory = false }) { CreatorDirectory(startWithAll = true) }
             SettingsPages(onDismiss) { page ->
                 val scroll = rememberLazyListState()
                 Box(Modifier.fillMaxSize()) {
@@ -1758,6 +1953,7 @@ class MainActivity : ComponentActivity() {
                         verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         when (page) {
                             SettingsPage.LOOK -> {
+                                item { LanguagePicker() }
                                 item {
                                     ModeSetting(requireNotNull(mode)) { choice ->
                                         chooseMode(choice)
@@ -1765,7 +1961,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                                 item {
-                                    ToolButton("Replay ${requireNotNull(mode).label} walkthrough", Icons.AutoMirrored.Outlined.MenuBook) {
+                                    ToolButton(getString(R.string.replay_guide, getString(requireNotNull(mode).label)), Icons.AutoMirrored.Outlined.MenuBook) {
                                         onDismiss()
                                         startWalkthrough()
                                     }
@@ -1773,17 +1969,18 @@ class MainActivity : ComponentActivity() {
                                 item { AppearanceOptions(uiState.themeMode, uiState.accentColor, uiState.ramboMode,
                                     ::setThemeMode, ::setAccentColor, ::setRamboMode, uiState.console, ::setConsole) }
                                 item {
-                                    ToolButton("Buy me a coffee", Icons.Outlined.Coffee, action = onSupport)
+                                    ToolButton(getString(R.string.coffee), Icons.Outlined.Coffee, action = onSupport)
                                     StudioCredit()
                                 }
                             }
                             SettingsPage.UPDATES -> item { AppUpdateSettings(appUpdates, requestNotifications) }
                             SettingsPage.FILES -> {
+                                item { DestinationCard(onChooseFolder) }
                                 item { AutoUpdateRow() }
                                 item { GitHubAccountCard() }
                                 item {
-                                    SectionTitle("Automatic downloads", Icons.Outlined.CloudDownload)
-                                    CheckRow("Unmetered network only", "Automatic downloads wait for an unmetered connection", uiState.wifiOnly) { enabled ->
+                                    SectionTitle(getString(R.string.automatic_downloads), Icons.Outlined.CloudDownload)
+                                    CheckRow(getString(R.string.unmetered_network), getString(R.string.unmetered_explain), uiState.wifiOnly) { enabled ->
                                         preferences.wifiOnly = enabled
                                         uiState = uiState.copy(wifiOnly = enabled)
                                         if (preferences.autoUpdate) UpdateScheduler.schedule(this@MainActivity)
@@ -1791,15 +1988,19 @@ class MainActivity : ComponentActivity() {
                                     Text(downloadSummary(preferences.lastUpdateSummary), color = Muted, style = type.bodySmall)
                                 }
                                 item {
-                                    SectionTitle("Device matching", Icons.Outlined.Memory)
+                                    SectionTitle(getString(R.string.matching), Icons.Outlined.Memory)
                                     Text(
-                                        "Choose an Adreno series for Advanced and automatic downloads. Simple and the walkthrough always use the detected GPU.",
+                                        if (detectedDeviceProfile.canSelectFamily)
+                                            getString(R.string.override_note)
+                                        else getString(R.string.override_disabled),
                                         color = Muted,
                                         fontSize = 12.sp,
                                     )
-                                    (listOf(null, 6, 7, 8)).forEach { generation ->
+                                    if (!detectedDeviceProfile.canSelectFamily) Text(displayGpu(detectedDeviceProfile.label),
+                                        color = Accent, style = type.titleMedium)
+                                    (if (detectedDeviceProfile.canSelectFamily) listOf(null, 6, 7, 8) else emptyList()).forEach { generation ->
                                         val label = when (generation) {
-                                            null -> "Automatic (${detectedDeviceProfile.label})"
+                                            null -> getString(R.string.auto_family, displayGpu(detectedDeviceProfile.label))
                                             else -> "Adreno ${generation}xx"
                                         }
                                         Row(
@@ -1819,20 +2020,20 @@ class MainActivity : ComponentActivity() {
                             }
                             SettingsPage.SOURCES -> {
                                 item {
-                                    SectionTitle("Creator updates", Icons.Outlined.Group)
-                                    Text("Choose who to follow. Turn on automatic updates in Downloads to check for new releases.",
+                                    SectionTitle(getString(R.string.creator_updates), Icons.Outlined.Group)
+                                    Text(getString(R.string.creator_follow),
                                         color = Muted, style = type.bodyMedium)
                                     FlowRow {
-                                        ToolButton("All creators", Icons.Outlined.Group) { directory = true }
-                                        ToolButton("Add GitHub source", Icons.Outlined.Add, action = onAddSource)
-                                        ToolButton("Allow release notifications", Icons.Outlined.Notifications, action = requestNotifications)
+                                        ToolButton(getString(R.string.all_creators), Icons.Outlined.Group) { directory = true }
+                                        ToolButton(getString(R.string.add_github_source), Icons.Outlined.Add, action = onAddSource)
+                                        ToolButton(getString(R.string.allow_releases), Icons.Outlined.Notifications, action = requestNotifications)
                                     }
                                 }
                                 items(uiState.sources.filter { it.enabled }, key = { it.repo }) { source ->
                                     CreatorRules(source, requestNotifications)
                                 }
                                 if (uiState.sources.any { it.custom }) item {
-                                    SectionTitle("Custom sources", Icons.Outlined.Link)
+                                    SectionTitle(getString(R.string.custom_sources), Icons.Outlined.Link)
                                     uiState.sources.filter { it.custom }.forEach { source ->
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Text(source.repo, Modifier.weight(1f), color = OnSurface, fontSize = 12.sp)
@@ -1841,7 +2042,7 @@ class MainActivity : ComponentActivity() {
                                                 preferences.enabledRepos = preferences.enabledRepos - source.repo
                                                 uiState = uiState.copy(sources = allConfiguredSources())
                                                 refreshCatalog()
-                                            }) { Text("Remove") }
+                                            }) { Text(getString(R.string.remove)) }
                                         }
                                     }
                                 }
@@ -1861,7 +2062,7 @@ class MainActivity : ComponentActivity() {
         val choices = if (manual) listOf("Notify", "Off") else listOf("Download", "Notify", "Balanced", "Performance", "Off")
         val shownRule = if (manual && rule != "Off") "Notify" else rule
         var unmetered by remember(source.repo) { mutableStateOf(preferences.unmetered(source.repo)) }
-        var limit by remember(source.repo) { mutableStateOf(preferences.limit(source.repo)) }
+        var limit by remember(source.repo) { mutableIntStateOf(preferences.limit(source.repo)) }
         Column(Modifier.fillMaxWidth().background(Surface, MaterialTheme.shapes.medium).padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 CreatorMark(source.displayName)
@@ -1874,7 +2075,14 @@ class MainActivity : ComponentActivity() {
             Text(creatorSummary(source), color = Muted, style = type.bodyMedium, modifier = Modifier.padding(vertical = 6.dp))
             FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 choices.forEach { option ->
-                    FilterChip(selected = shownRule == option, label = { Text(option) }, onClick = {
+                    val label = when (option) {
+                        "Download" -> R.string.download
+                        "Notify" -> R.string.notify
+                        "Balanced" -> R.string.balanced
+                        "Performance" -> R.string.performance
+                        else -> R.string.off
+                    }
+                    FilterChip(selected = shownRule == option, label = { Text(getString(label)) }, onClick = {
                         rule = option
                         preferences.rule(source.repo, option)
                         if (option == "Notify" && !getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()) {
@@ -1883,12 +2091,14 @@ class MainActivity : ComponentActivity() {
                     })
                 }
             }
-            if (!uiState.wifiOnly) CheckRow("Unmetered only", "Skip this creator on metered networks", unmetered) {
+            if (!uiState.wifiOnly) CheckRow(getString(R.string.unmetered_only), getString(R.string.skip_metered), unmetered) {
                 unmetered = it
                 preferences.unmetered(source.repo, it)
             }
-            if (manual) Text("Manual downloads only. Check the GPU and Android version on each release.", style = type.bodySmall, color = Muted)
-            else ToolButton(if (limit == 0) "Size limit · None" else "Size limit · $limit MiB", Icons.Outlined.SwapVert) {
+            if (source.custom && rule !in setOf("Notify", "Off"))
+                Text(getString(R.string.custom_auto), style = type.bodySmall, color = Muted)
+            if (manual) Text(getString(R.string.manual_download_only), style = type.bodySmall, color = Muted)
+            else ToolButton(if (limit == 0) getString(R.string.no_limit) else getString(R.string.size_limit, limit), Icons.Outlined.SwapVert) {
                 limit = when (limit) {
                     0 -> 25
                     25 -> 50
@@ -1909,49 +2119,58 @@ class MainActivity : ComponentActivity() {
         var remove by remember { mutableStateOf<SavedDriver?>(null) }
         var forget by remember { mutableStateOf<SavedDriver?>(null) }
         forget?.let { entry ->
-            AlertDialog(onDismissRequest={forget=null},title={Text("Forget this driver?")},
-                text={Text(entry.asset.name+"\nRemoves the library entry and test history. Any downloaded file stays in your folder.")},
+            AlertDialog(onDismissRequest={forget=null},title={Text(getString(R.string.forget_title))},
+                text={Text(entry.asset.name + "\n\n" + getString(R.string.forget_detail))},
                 confirmButton={TextButton(onClick={
                     forget=null
                     runTask({ library.forget(entry) }) {
                         undo = entry
-                        uiState = uiState.copy(message = "Entry forgotten. Files left untouched.")
+                        uiState = uiState.copy(message = forgottenMessage)
                     }
-                }) {Text("Forget")}},dismissButton={TextButton(onClick={forget=null}) {Text("Cancel")}})
+                }) {Text(getString(R.string.forget))}},dismissButton={TextButton(onClick={forget=null}) {Text(getString(R.string.cancel))}})
         }
         remove?.let { entry ->
-            AlertDialog(onDismissRequest={remove=null},title={Text("Delete downloaded archive?")},
-                text={Text(entry.creator+"/"+entry.asset.name+"\nPermanently deletes this file. Keeps your library entry and game history." + if(entry.checksum==null) "\nNo checksum available. Only the folder, file name and size can be checked." else "")},
+            AlertDialog(onDismissRequest={remove=null},title={Text(getString(R.string.delete_title))},
+                text={Text(entry.creator + "/" + entry.asset.name + "\n\n" + getString(R.string.delete_detail) + " " + getString(R.string.delete_skip))},
                 confirmButton={ TextButton(onClick={
                     remove=null
-                    io {
-                        val uri=requireNotNull(entry.documentUri)
-                        val folder = requireNotNull(preferences.destinationUri)
+                    io(R.string.delete_failed) {
+                        val uri = entry.documentUri ?: fail(msg(R.string.stale_entry))
+                        val folder = preferences.destinationUri ?: fail(msg(R.string.original_folder))
                         val archive = uri.toUri()
-                        check(folder.authority==archive.authority && android.provider.DocumentsContract.getTreeDocumentId(folder)==android.provider.DocumentsContract.getTreeDocumentId(archive)) { "Relink the original folder first" }
-                        val references = library.all().filter { it.documentUri==uri }
-                        check(references.size==1 && references.single()==entry && !entry.pinned) { "File shared, pinned or changed. Refresh the library." }
-                        val directory=androidx.documentfile.provider.DocumentFile.fromTreeUri(this@MainActivity,folder)
-                            ?.findFile(DriverCatalog.safeFileName(entry.creator))
-                        val doc=directory?.listFiles()?.singleOrNull { it.uri==archive }
-                        check(doc!=null && doc.isFile && validArchiveName(doc.name.orEmpty(),entry.asset) &&
-                            entry.asset.sizeBytes>0 && doc.length()==entry.asset.sizeBytes) { "Archive missing or changed. No file deleted." }
-                        check(entry.checksum==null || DriverDownloader(this@MainActivity).verify(doc,entry.asset.copy(sha256 = entry.checksum))) { "Checksum changed. No file deleted." }
+                        if (entry.checksum == null || entry.relinked || entry.pinned) fail(msg(R.string.use_files))
                         library.deleteArchive(entry) {
-                            if (!doc.delete()) return@deleteArchive false
-                            preferences.unmarkDownloaded(entry.asset, folder)
-                            true
+                            val deleted = if (android.os.Build.VERSION.SDK_INT >= 29 && archive.isDownloadItem()) {
+                                DownloadsDirectory(this@MainActivity, entry.creator).delete(entry)
+                            } else {
+                                if (folder.isDownloadsFolder() || folder.authority != archive.authority ||
+                                    android.provider.DocumentsContract.getTreeDocumentId(folder) !=
+                                        android.provider.DocumentsContract.getTreeDocumentId(archive))
+                                    fail(msg(R.string.original_folder))
+                                val directory = androidx.documentfile.provider.DocumentFile.fromTreeUri(this@MainActivity, folder)
+                                    ?.findFile(DriverCatalog.safeFileName(entry.creator))
+                                val doc = directory?.listFiles()?.singleOrNull { it.uri == archive }
+                                if (doc == null || !doc.isFile || !validArchiveName(doc.name.orEmpty(), entry.asset) ||
+                                    !checkArchive(this@MainActivity, entry).verified())
+                                    fail(msg(R.string.archive_protected))
+                                doc.delete()
+                            }
+                            if (deleted) preferences.unmarkDownloaded(entry.asset, folder)
+                            deleted
                         }
-                        "Archive removed"
+                        getString(R.string.archive_removed)
                     }
-                }) { Text("Delete file") } }, dismissButton={TextButton(onClick={remove=null}) { Text("Cancel") }})
+                }) { Text(getString(R.string.delete_file)) } }, dismissButton={TextButton(onClick={remove=null}) { Text(getString(R.string.cancel)) }})
         }
         setup?.let { preview ->
-            AlertDialog(onDismissRequest={setup=null},title={Text("Share setup")},text={Text(preview)},
+            AlertDialog(onDismissRequest={setup=null},title={Text(getString(R.string.share_setup))},text={Text(preview)},
                 confirmButton={TextButton(onClick={
-                    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type="text/plain";putExtra(Intent.EXTRA_TEXT,preview) },"Share setup"))
+                    runCatching { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, preview)
+                    }, getString(R.string.share_setup))) }.onFailure { uiState = uiState.copy(message = getString(R.string.share_setup_failed)) }
                     setup=null
-                }) {Text("Share")}},dismissButton={TextButton(onClick={setup=null}){Text("Cancel")}})
+                }) {Text(getString(R.string.share))}},dismissButton={TextButton(onClick={setup=null}){Text(getString(R.string.cancel))}})
         }
         val linked = remember(uiState.library) { uiState.library.filter { it.documentUri != null } }
         var problemsOnly by remember { mutableStateOf(false) }
@@ -1971,28 +2190,34 @@ class MainActivity : ComponentActivity() {
             sorted.filter { entry ->
                 (!problemsOnly || issues.isEmpty() || entry.asset.archiveKey in issues) &&
                     (!pinnedOnly || entry.pinned) && (!storage || entry.documentUri != null) &&
-                    entry.matchesSearch(query, if (knownGoodOnly) successes[entry.asset.archiveKey].orEmpty() else null)
+                    entry.matchesSearch(query, if (knownGoodOnly) successes[entry.asset.archiveKey].orEmpty() else null) {
+                        getString(it.label)
+                    }
             }
         }
         val scroll = rememberLazyListState()
         androidx.compose.runtime.LaunchedEffect(live?.file?.asset?.archiveKey) {
             if (live != null) scroll.scrollToItem(0)
         }
-        Box(Modifier.fillMaxSize()) {
-            LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(16.dp),
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            LazyColumn(Modifier.widthIn(max = 970.dp).fillMaxSize(), state = scroll, contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item {
-                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    if (uiState.library.isNotEmpty()) FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Column {
-                            Text(if (uiState.ramboMode) "Loadout" else "My drivers", color = OnSurface, style = type.headlineSmall)
-                            Text("${linked.size} linked  ·  ${uiState.library.size - linked.size} saved for later",
+                            Text(if (uiState.ramboMode) getString(R.string.loadout) else getString(R.string.my_drivers), color = OnSurface, style = type.headlineSmall)
+                            val downloaded = linked.count { checks[it.asset.archiveKey]?.problem == false }
+                            val bookmarks = uiState.library.count { it.documentUri == null && !it.removedByUser && !it.fromBackup }
+                            val history = uiState.library.size - linked.size - bookmarks
+                            Text(listOfNotNull(getString(R.string.downloaded_count, downloaded), getString(R.string.bookmark_count, bookmarks),
+                                if (history > 0) getString(R.string.history_count, history) else null).joinToString("    "),
                                 color = Muted, style = type.bodySmall)
                         }
-                        ToolButton("Storage & backup", Icons.Outlined.FolderOpen, tools || storage) { tools = !tools }
+                        ToolButton(getString(R.string.storage_backup), Icons.Outlined.FolderOpen, tools || storage) { tools = !tools }
                     }
-                    library.error()?.let { Text(it,color=Warning) }
-                    if (tools) FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick={storage=!storage; problemsOnly=false}) {Text(if (storage) "Show all entries" else "Storage")}
+                    library.error()?.let { Text(render(it), color = Warning) }
+                    if (tools && uiState.library.isNotEmpty()) FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick={storage=!storage; problemsOnly=false}) {Text(if (storage) getString(R.string.all_entries) else getString(R.string.storage))}
                         OutlinedButton(enabled = linked.isNotEmpty(), onClick = {
                             if (deepScan) {
                                 inspection?.cancel()
@@ -2006,25 +2231,25 @@ class MainActivity : ComponentActivity() {
                                 problemsOnly = false
                                 inspectFiles(uiState.library, true)
                             }
-                        }) { Text(if (deepScan) "Stop check" else "Check all files (${linked.size})") }
-                        OutlinedButton(onClick = onExport, enabled = library.error() == null) { Text("Export library") }
-                        OutlinedButton(onClick = onImport) { Text("Import / merge") }
+                        }) { Text(if (deepScan) getString(R.string.stop_check) else getString(R.string.check_all, linked.size)) }
+                        OutlinedButton(onClick = onExport, enabled = library.error() == null) { Text(getString(R.string.export_library)) }
+                        OutlinedButton(onClick = onImport) { Text(getString(R.string.import_merge)) }
                     }
                 }
-                if (live == null) item {
+                if (live == null && uiState.library.isNotEmpty()) item {
                     if (deepScan) {
-                        Text("Verifying ${linked.size} files…", color = Muted)
+                        Text(getString(R.string.verifying_files, linked.size), color = Muted)
                         LinearProgressIndicator(Modifier.fillMaxWidth())
                     } else if (checks.values.any { it.verified() || it == FileCheck.NO_HASH }) {
-                        Text("${checks.values.count { it.verified() }} verified   •   ${checks.values.count { it == FileCheck.NO_HASH }} size only", color = OnSurface)
+                        Text(getString(R.string.check_totals, checks.values.count { it.verified() }, checks.values.count { it == FileCheck.NO_HASH }), color = OnSurface)
                     }
                     if (issues.isNotEmpty()) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("${issues.size} to review", Modifier.weight(1f), color = Warning, fontWeight = FontWeight.Bold)
+                            Text(getString(R.string.to_review, issues.size), Modifier.weight(1f), color = Warning, fontWeight = FontWeight.Bold)
                             TextButton(onClick = {
                                 problemsOnly = !problemsOnly
                                 if (problemsOnly) { pinnedOnly = false; storage = false; knownGoodOnly = false; query = "" }
-                            }) { Text(if (problemsOnly) "Show all files" else "Show problems only") }
+                            }) { Text(if (problemsOnly) getString(R.string.all_files) else getString(R.string.problems_only)) }
                         }
                     }
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -2032,20 +2257,20 @@ class MainActivity : ComponentActivity() {
                         val filters = @Composable {
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 FilterChip(selected = pinnedOnly, onClick = { pinnedOnly = !pinnedOnly },
-                                    label = { Text("Pins") }, leadingIcon = { Icon(Icons.Outlined.PushPin, null, Modifier.size(17.dp)) })
+                                    label = { Text(getString(R.string.pins)) }, leadingIcon = { Icon(Icons.Outlined.PushPin, null, Modifier.size(17.dp)) })
                                 FilterChip(selected = knownGoodOnly, onClick = { knownGoodOnly = !knownGoodOnly },
-                                    label = { Text("Known good only") }, leadingIcon = { Icon(Icons.Outlined.CheckCircle, null, Modifier.size(17.dp)) })
-                                if (storage && !tools) ToolButton("Storage", Icons.Outlined.Close, true) { storage = false }
+                                    label = { Text(getString(R.string.good_only)) }, leadingIcon = { Icon(Icons.Outlined.CheckCircle, null, Modifier.size(17.dp)) })
+                                if (storage && !tools) ToolButton(getString(R.string.storage), Icons.Outlined.Close, true) { storage = false }
                             }
                         }
                         if (wide && (!storage || tools)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                SearchField(query, { query = it }, "Search drivers, games or notes", Modifier.weight(1f))
+                                SearchField(query, { query = it }, getString(R.string.search_library), Modifier.weight(1f))
                                 filters()
                             }
                         } else {
                             Column {
-                                SearchField(query, { query = it }, "Search drivers, games or notes", Modifier.fillMaxWidth())
+                                SearchField(query, { query = it }, getString(R.string.search_library), Modifier.fillMaxWidth())
                                 filters()
                             }
                         }
@@ -2053,20 +2278,18 @@ class MainActivity : ComponentActivity() {
                 }
                 if (entries.isEmpty()) item {
                     if (uiState.library.isEmpty()) {
-                        Column(Modifier.fillMaxWidth().background(Panel, MaterialTheme.shapes.large).padding(20.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SectionTitle("Keep your drivers together", Icons.Outlined.Bookmarks)
-                            Text("Download a driver or tap the bookmark in Drivers to save it here. Log your tests to remember what worked.", color = Muted)
-                        }
+                        if (!libraryReady) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        else if (library.error() != null) ToolButton(getString(R.string.import_library), Icons.Outlined.Restore, action = onImport)
+                        else EmptyLibrary({ selectedTab = Destination.DRIVERS }, onImport)
                     } else {
-                        Text("No saved drivers match the current filters.", color = Muted)
+                        Text(getString(R.string.library_empty_filter), color = Muted)
                         TextButton(onClick = {
                             pinnedOnly = false
                             knownGoodOnly = false
                             storage = false
                             problemsOnly = false
                             query = ""
-                        }) { Text("Clear filters") }
+                        }) { Text(getString(R.string.clear_filters)) }
                     }
                 }
                 items(entries, key = { it.asset.archiveKey }) { entry ->
@@ -2080,14 +2303,20 @@ class MainActivity : ComponentActivity() {
                                 CreatorMark(entry.creator)
                                 Column(Modifier.weight(1f)) {
                                     Text(entry.releaseTitle.ifBlank { entry.asset.name }, color = OnSurface, style = type.titleMedium)
-                                    Text("${entry.creator}  ·  ${entry.verdict.label}", color = Muted, style = type.bodySmall)
+                                    Text("${entry.creator}  ·  ${getString(entry.verdict.label)}", color = Muted, style = type.bodySmall)
                                 }
-                                IconButton(onClick = { saveLibraryEntry(entry.copy(pinned = !entry.pinned)) }) {
-                                    if (entry.pinned) Icon(Icons.Filled.PushPin, "Unpin", tint = Accent)
-                                    else Icon(Icons.Outlined.PushPin, "Pin", tint = Muted)
+                                IconButton(modifier = Modifier.focusOutline(), onClick = {
+                                    val pin = !entry.pinned
+                                    io {
+                                        library.setPinned(entry, pin)
+                                        getString(if (pin) R.string.driver_pinned else R.string.driver_unpinned)
+                                    }
+                                }) {
+                                    if (entry.pinned) Icon(Icons.Filled.PushPin, getString(R.string.unpin), tint = Accent)
+                                    else Icon(Icons.Outlined.PushPin, getString(R.string.pin), tint = Muted)
                                 }
                             }
-                            if (good != null) Text(listOf("Worked for ${good.game}", good.emulator, good.date.take(10))
+                            if (good != null) Text(listOf(getString(R.string.worked_for, good.game), good.emulator, formatDate(good.date))
                                 .filter(String::isNotBlank).joinToString(" · "), color = Accent, style = type.labelLarge)
                             if (entry.releaseTitle.isNotBlank() && entry.releaseTitle != entry.asset.name) {
                                 Text(entry.asset.name, color = OnSurface, style = type.bodyMedium)
@@ -2097,83 +2326,87 @@ class MainActivity : ComponentActivity() {
                             val busy = entry.asset.downloadUrl in uiState.downloadingUrls
                             val hasFile = entry.documentUri != null && status?.problem != true
                             val description = when {
-                                entry.documentUri == null -> "Saved for later"
-                                status?.problem == true -> status.label
-                                entry.relinked -> "Linked read-only"
-                                else -> "File linked"
+                                entry.removedByUser -> getString(R.string.deleted_with_history)
+                                entry.documentUri == null && entry.fromBackup -> getString(R.string.restored_link)
+                                entry.documentUri == null -> getString(R.string.saved_later)
+                                status == null -> getString(R.string.checking_file)
+                                status.problem -> getString(status.label)
+                                entry.relinked -> getString(R.string.readonly_file)
+                                else -> getString(R.string.downloaded)
                             }
                             Text("$description  ·  ${formatBytes(entry.asset.sizeBytes)}", color = if (status?.problem == true) Warning else Muted, style = type.bodySmall)
-                            if (status?.verified() == true || status == FileCheck.NO_HASH) Text(status.label, color = Accent)
+                            if (status?.verified() == true || status == FileCheck.NO_HASH) Text(getString(status.label), color = Accent)
                             if (current != null) {
                                 val (release, replacement) = current
                                 val newer = savedByKey[replacement.archiveKey]
-                                Text("GitHub lists a different file at this link. These tests belong to the original.", color = Warning)
-                                val change = if (entry.asset.id == replacement.id) "Size or checksum changed"
-                                    else "Saved #${entry.asset.id}   •   Listed #${replacement.id}"
+                                Text(getString(R.string.listing_changed), color = Warning)
+                                val change = if (entry.asset.id == replacement.id) getString(R.string.listing_difference)
+                                    else getString(R.string.listing_ids, entry.asset.id, replacement.id)
                                 Text(change, color = Muted, fontSize = 12.sp)
                                 if (newer?.documentUri == null) OutlinedButton(
-                                    onClick = { download(release.sourceRepo.substringBefore('/'), replacement, release.title, release.htmlUrl, true) },
+                                    onClick = { pendingArchive = archiveRequest(release, replacement, force = true) },
                                     enabled = !busy,
-                                ) { Text("Download as separate driver") }
-                                else Text("New file saved separately", color = Accent)
+                                ) { Text(getString(R.string.download_separate)) }
+                                else Text(getString(R.string.listed_saved), color = Accent)
                             }
                             if (status?.problem == true && entry.checksum == null && current == null) {
-                                Text("No checksum was saved for this file. Download a new copy to verify it.", color = Muted)
+                                Text(getString(R.string.download_for_checksum), color = Muted)
                             }
                             if (storage && entry.documentUri != null) {
                                 TextButton(enabled = !deepScan, onClick = {
                                     runTask({ checkArchive(this@MainActivity, entry) }) { result ->
                                         if (savedByKey[entry.asset.archiveKey] == entry) checks = checks + (entry.asset.archiveKey to result)
                                     }
-                                }) { Text("Check file") }
-                                if ((copies[entry.checksum]?.map { it.documentUri }?.distinct()?.size ?: 0) > 1) Text("Matching checksum in library", color = Accent)
+                                }) { Text(getString(R.string.check_file)) }
+                                if ((copies[entry.checksum]?.map { it.documentUri }?.distinct()?.size ?: 0) > 1) Text(getString(R.string.same_checksum), color = Accent)
                             }
                             if (more) entry.results.asReversed().forEach { r ->
-                                Text(listOf(r.game, r.emulator, r.gpu, r.verdict.label, r.date.take(10))
+                                Text(listOf(r.game, r.emulator, displayGpu(r.gpu), getString(r.verdict.label), formatDate(r.date))
                                     .filter(String::isNotBlank).joinToString(" · "), color = OnSurface, style = type.bodyMedium)
                                 if(r.notes.isNotBlank()) Text(r.notes,color=Muted)
-                                TextButton(onClick={ setup="${r.game}\n${r.emulator} • ${r.gpu}\n${entry.creator} / ${entry.asset.name}\n${r.verdict.label}" }) { Text("Share setup") }
+                                TextButton(onClick={ setup="${r.game}\n${r.emulator} • ${r.gpu}\n${entry.creator} / ${entry.asset.name}\n${getString(r.verdict.label)}" }) { Text(getString(R.string.share_setup)) }
                             }
                             if (entry.results.isEmpty() && entry.game.isNotBlank()) Text(entry.game, color = OnSurface)
                             if (entry.results.isEmpty() && entry.emulator.isNotBlank()) Text(entry.emulator, color = Muted)
                             if (entry.results.isEmpty() && entry.notes.isNotBlank()) Text(entry.notes, color = Muted, maxLines = 4, overflow = TextOverflow.Ellipsis)
                             HorizontalDivider(color = Line)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                if (hasFile) ToolButton("Install guide", Icons.AutoMirrored.Outlined.MenuBook, guided = live != null) {
+                                if (hasFile) ToolButton(getString(entry.asset.importAction), Icons.AutoMirrored.Outlined.MenuBook, guided = live != null) {
                                     if (live != null) live.install() else guideEntry = entry
                                 }
-                                ToolButton("Log test", Icons.Outlined.EditNote) { editingDriver = entry }
+                                ToolButton(getString(R.string.log_test), Icons.Outlined.EditNote) { editingDriver = entry }
                                 if (entry.checksum != null && (!hasFile || storage)) {
-                                    OutlinedButton(onClick = { onRelink(entry) }, enabled = !busy) { Text("Relink") }
+                                    OutlinedButton(onClick = { onRelink(entry) }, enabled = !busy) { Text(getString(R.string.relink)) }
                                 }
                                 if (current == null && !hasFile) TextButton(
-                                    onClick = { download(entry.creator, entry.asset, entry.releaseTitle, entry.releaseUrl, true) },
+                                    onClick = { reviewSaved(entry) },
                                     enabled = !busy,
                                 ) {
                                     Text(when {
-                                        busy -> "Downloading…"
-                                        status?.problem == true -> "Download a new copy"
-                                        entry.documentUri == null -> "Download"
-                                        else -> "Download again"
+                                        busy -> getString(R.string.downloading)
+                                        status?.problem == true -> getString(R.string.new_copy)
+                                        entry.documentUri == null -> getString(R.string.download)
+                                        else -> getString(R.string.download_again)
                                     })
                                 }
-                                ToolButton(if (more) "Less" else if (entry.results.isEmpty()) "More" else if (entry.results.size == 1) "More · 1 test" else "More · ${entry.results.size} tests",
+                                ToolButton(if (more) getString(R.string.show_less) else if (entry.results.isEmpty()) getString(R.string.show_more) else if (entry.results.size == 1) getString(R.string.more_one_test) else getString(R.string.more_tests, entry.results.size),
                                     if (more) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, more) { more = !more }
                             }
                             if (more) FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 if (hasFile) {
-                                    ToolButton("Open", Icons.AutoMirrored.Outlined.OpenInNew) { openDriver(entry, share = false) }
-                                    ToolButton("Share archive", Icons.Outlined.Share) { openDriver(entry, share = true) }
-                                    if (current == null) ToolButton("Download again", Icons.Outlined.Refresh, enabled = !busy) {
-                                        download(entry.creator, entry.asset, entry.releaseTitle, entry.releaseUrl, true)
+                                    ToolButton(getString(R.string.open_file), Icons.AutoMirrored.Outlined.OpenInNew) { openDriver(entry, share = false) }
+                                    ToolButton(getString(R.string.share_file), Icons.Outlined.Share) { openDriver(entry, share = true) }
+                                    if (current == null) ToolButton(getString(R.string.download_again), Icons.Outlined.Refresh, enabled = !busy) {
+                                        reviewSaved(entry)
                                     }
                                 }
-                                if (hasFile && !entry.relinked) {
+                                if (hasFile && !entry.relinked && entry.checksum != null) {
                                     TextButton(onClick = { remove = entry }, enabled = !entry.pinned && !busy,
-                                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete file") }
+                                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(getString(R.string.delete_file)) }
                                 }
-                                TextButton(onClick = { forget = entry }, enabled = !entry.pinned) { Text("Forget") }
-                                if(entry.pinned) Text(if (hasFile && !entry.relinked) "Unpin to delete or forget" else "Unpin to forget",color=Muted,fontSize=12.sp)
+                                if (hasFile && entry.checksum == null) Text(getString(R.string.old_unverified), color = Warning, style = type.bodySmall)
+                                TextButton(onClick = { forget = entry }, enabled = !entry.pinned && !busy) { Text(getString(R.string.forget)) }
+                                if(entry.pinned) Text(if (hasFile && !entry.relinked) getString(R.string.unpin_delete) else getString(R.string.unpin_forget),color=Muted,fontSize=12.sp)
                             }
                         }
                     }
@@ -2190,17 +2423,17 @@ class MainActivity : ComponentActivity() {
         var emulator by rememberSaveable(entry.asset.archiveKey) { mutableStateOf(entry.emulator) }
         var notes by rememberSaveable(entry.asset.archiveKey) { mutableStateOf(entry.notes) }
         var verdict by rememberSaveable(entry.asset.archiveKey) { mutableStateOf(entry.verdict) }
-        AlertDialog(onDismissRequest = onDismiss, title = { Text("Game notes") }, text = {
+        AlertDialog(onDismissRequest = onDismiss, title = { Text(getString(R.string.game_notes)) }, text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(entry.asset.name, fontSize = 12.sp)
-                OutlinedTextField(game, { game = it.take(200) }, label = { Text("Game") })
-                OutlinedTextField(emulator, { emulator = it.take(200) }, label = { Text("Emulator and version") })
+                OutlinedTextField(game, { game = it.take(200) }, label = { Text(getString(R.string.game_title)) })
+                OutlinedTextField(emulator, { emulator = it.take(200) }, label = { Text(getString(R.string.emulator_version)) })
                 DriverVerdict.entries.forEach { option ->
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { verdict = option }) {
-                        RadioButton(verdict == option, { verdict = option }); Text(option.label)
+                        RadioButton(verdict == option, { verdict = option }); Text(getString(option.label))
                     }
                 }
-                OutlinedTextField(notes, { notes = it.take(4000) }, label = { Text("Settings, results or problems") }, minLines = 3)
+                OutlinedTextField(notes, { notes = it.take(4000) }, label = { Text(getString(R.string.notes_hint)) }, minLines = 3)
             }
         }, confirmButton = {
             TextButton(enabled = !saving, onClick = {
@@ -2208,9 +2441,9 @@ class MainActivity : ComponentActivity() {
                 val result = GameResult(game, emulator, detectedDeviceProfile.label, verdict, notes, Instant.now().toString())
                 onSave(entry.copy(game = game, emulator = emulator, notes = notes, verdict = verdict,
                     results = entry.results + result)).invokeOnCompletion { saving = false }
-            }) { Text(if (saving) "Saving…" else "Save") }
+            }) { Text(if (saving) getString(R.string.saving) else getString(R.string.save)) }
         },
-            dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+            dismissButton = { TextButton(onClick = onDismiss) { Text(getString(R.string.cancel)) } })
     }
 
     @Composable
@@ -2220,24 +2453,13 @@ class MainActivity : ComponentActivity() {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text("Built by", color = Muted, style = type.labelSmall)
+                Text(getString(R.string.built_by), color = Muted, style = type.labelSmall)
                 Text("Chosen Man Studio", color = OnSurface, style = type.titleMedium)
                 Text("chosenman.studio", color = Accent, fontSize = 12.sp)
             }
-            Icon(Icons.AutoMirrored.Outlined.OpenInNew, "Open Chosen Man Studio", tint = Muted, modifier = Modifier.size(18.dp))
+            Icon(Icons.AutoMirrored.Outlined.OpenInNew, getString(R.string.open_studio), tint = Muted, modifier = Modifier.size(18.dp))
         }
     }
-}
-
-// Older installations stored an ISO timestamp and download count as a single line.
-internal fun downloadSummary(value: String?): String {
-    if (value == null) return "No background update has run yet."
-    val legacy = Regex("""Checked (\S+); downloaded (\d+) new files\.""").matchEntire(value) ?: return value
-    val time = runCatching { Instant.parse(legacy.groupValues[1]) }.getOrNull() ?: return value
-    val count = legacy.groupValues[2]
-    val whenChecked = DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.MEDIUM, java.time.format.FormatStyle.SHORT)
-        .withZone(ZoneId.systemDefault()).format(time)
-    return "Checked $whenChecked · $count new " + if (count == "1") "download" else "downloads"
 }
 
 private fun formatStars(value: Int): String = when {
@@ -2252,7 +2474,7 @@ internal fun formatBytes(value: Long): String = when {
 }
 
 internal fun formatDate(value: String): String = try {
-    DateTimeFormatter.ofPattern("MMM d, yyyy")
+    DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM)
         .withZone(ZoneId.systemDefault())
         .format(Instant.parse(value))
 } catch (_: Exception) { value.take(10) }

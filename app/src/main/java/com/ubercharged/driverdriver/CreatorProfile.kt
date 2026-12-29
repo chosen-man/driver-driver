@@ -1,5 +1,6 @@
 package com.ubercharged.driverdriver
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -18,14 +19,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
-internal fun creatorSummary(source: DriverSource): String =
-    DriverCatalog.curated.find { it.repo.equals(source.repo, true) }?.description
-        ?: source.description.take(220).ifBlank { "Custom GitHub source" }
+@Composable
+internal fun creatorSummary(source: DriverSource): String {
+    val summary = source.summary ?: DriverCatalog.curated.find { it.repo.equals(source.repo, true) }?.summary
+    return if (summary != null) stringResource(summary)
+    else source.description.take(220).ifBlank { stringResource(R.string.custom_driver_source) }
+}
 
 @Composable
 internal fun CreatorProfileButton(source: DriverSource, state: DriverUiState, compact: Boolean = false) {
     var open by rememberSaveable(source.repo) { mutableStateOf(false) }
-    val label = "View ${source.displayName} profile"
+    val label = stringResource(R.string.view_creator, source.displayName)
     if (compact) {
         IconButton(onClick = { open = true }) {
             Icon(Icons.Outlined.AccountCircle, label, tint = Accent)
@@ -34,7 +38,7 @@ internal fun CreatorProfileButton(source: DriverSource, state: DriverUiState, co
         TextButton(onClick = { open = true }, modifier = Modifier.semantics { contentDescription = label }) {
             Icon(Icons.Outlined.AccountCircle, null, Modifier.size(19.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Profile")
+            Text(stringResource(R.string.profile))
         }
     }
     if (open) CreatorProfile(source, state) { open = false }
@@ -63,48 +67,48 @@ private fun CreatorProfile(source: DriverSource, state: DriverUiState, close: ()
                     Text(source.displayName, style = type.titleLarge, modifier = Modifier.semantics { heading() })
                     Text(repo, style = type.bodySmall, color = Muted)
                 }
-                IconButton(onClick = close) { Icon(Icons.Outlined.Close, "Close profile") }
+                IconButton(onClick = close) { Icon(Icons.Outlined.Close, stringResource(R.string.close_profile)) }
             }
             HorizontalDivider(color = Line)
             Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(creatorSummary(source), style = type.bodyLarge)
                 Text(buildList {
-                    add(if (source.enabled) "Following" else "Not following")
-                    if (source.stars > 0) add("${source.stars} GitHub stars")
-                    if (saved > 0) add("$saved saved")
+                    add(if (source.enabled) stringResource(R.string.following) else stringResource(R.string.not_following))
+                    if (source.stars > 0) add(stringResource(R.string.repo_stars, source.stars))
+                    if (saved > 0) add(stringResource(R.string.saved_count, saved))
                 }.joinToString("  ·  "), color = Accent, style = type.labelLarge)
                 if (source.enabled && latest != null) {
                     Column(Modifier.fillMaxWidth().background(AccentDim, MaterialTheme.shapes.medium).padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(if (latest.prerelease) "Latest in your catalog  ·  Prerelease" else "Latest in your catalog",
+                        Text(stringResource(R.string.latest_catalog) + if (latest.prerelease) " · " + stringResource(R.string.prerelease) else "",
                             color = Accent, style = type.labelLarge)
                         Text(latest.title, style = type.titleMedium)
                         if (latest.publishedAt.isNotBlank()) Text(formatDate(latest.publishedAt), color = Muted, style = type.bodySmall)
                     }
                 }
-                if (repo in state.sourceErrors) Text("Couldn’t refresh this creator. Check GitHub for the latest release.", color = Warning)
+                if (repo in state.sourceErrors) Text(stringResource(R.string.creator_refresh_failed), color = Warning)
                 if (DriverCatalog.isManual(repo))
-                    Text("Review each file before downloading. This source can notify you about releases, but won’t download them automatically.",
+                    Text(stringResource(R.string.manual_creator_note),
                         style = type.bodyMedium, color = Muted)
                 if (DriverCatalog.isValidRepo(repo)) FlowRow {
-                    ToolButton("Project", Icons.AutoMirrored.Outlined.OpenInNew) { context.openWebLink(url) }
-                    ToolButton("Releases", Icons.Outlined.FolderZip) { context.openWebLink("$url/releases") }
-                    ToolButton("GitHub profile", Icons.Outlined.PersonOutline) {
+                    ToolButton(stringResource(R.string.creator_project), Icons.AutoMirrored.Outlined.OpenInNew) { context.openWebLink(url) }
+                    ToolButton(stringResource(R.string.creator_releases), Icons.Outlined.FolderZip) { context.openWebLink("$url/releases") }
+                    ToolButton(stringResource(R.string.github_profile), Icons.Outlined.PersonOutline) {
                         context.openWebLink("https://github.com/${repo.substringBefore('/')}")
                     }
                 }
                 if (faux) {
                     HorizontalDivider(color = Line)
-                    Text("Device testing", style = type.titleMedium)
-                    Text("The project lists tests on the Retroid Pocket Duo (722), Galaxy S23 (740) and AYN Odin 3 (830). Check the tested version, then compare it with your system driver using FauxVkTest.",
+                    Text(stringResource(R.string.device_testing), style = type.titleMedium)
+                    Text(stringResource(R.string.device_testing_body),
                         color = Muted, style = type.bodyMedium)
                     FlowRow {
-                        ToolButton("Tested devices", Icons.Outlined.Devices) { context.openWebLink("$url/blob/main/MATRIX.md") }
+                        ToolButton(stringResource(R.string.tested_devices), Icons.Outlined.Devices) { context.openWebLink("$url/blob/main/MATRIX.md") }
                         ToolButton("FauxVkTest", Icons.Outlined.Speed) { context.openWebLink("https://play.google.com/store/apps/details?id=com.faux.vktest") }
-                        ToolButton("FauxVkDB results", Icons.Outlined.Leaderboard) { context.openWebLink("https://fauxvkdb.canonspike.com/") }
+                        ToolButton(stringResource(R.string.test_results), Icons.Outlined.Leaderboard) { context.openWebLink("https://fauxvkdb.canonspike.com/") }
                         ToolButton("r/faux123", Icons.Outlined.Forum) { context.openWebLink("https://www.reddit.com/r/faux123/") }
-                        ToolButton("Sponsor faux123", Icons.Outlined.FavoriteBorder) { context.openWebLink("https://github.com/sponsors/faux123") }
+                        ToolButton(stringResource(R.string.sponsor_faux), Icons.Outlined.FavoriteBorder) { context.openWebLink("https://github.com/sponsors/faux123") }
                     }
                 }
             }

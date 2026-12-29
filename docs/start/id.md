@@ -2,11 +2,11 @@
 
 [English](en.md) · [Español](es.md) · [Português (Brasil)](pt-BR.md) · [Français](fr.md) · [Deutsch](de.md) · [Italiano](it.md) · [日本語](ja.md) · [简体中文](zh-Hans.md) · [한국어](ko.md) · **Bahasa Indonesia** · [Русский](ru.md)
 
-Cari driver GPU untuk emulator, ikuti kreatornya di GitHub, dan catat versi yang cocok untuk tiap game.
+Cari driver GPU untuk emulator, ikuti kreatornya di GitHub, dan catat versi yang cocok untuk tiap game. Kamu bisa pakai aplikasi ini di ponsel, tablet, konsol genggam, atau Android TV dengan emulator yang mendukung driver khusus.
 
-**[Unduh APK terbaru](https://github.com/chosen-man/driver-driver/releases/latest)** · [GitHub](../../README.md) · [v0.9.3](https://github.com/chosen-man/driver-driver/releases/tag/v0.9.3)
+**[Unduh APK terbaru](https://github.com/chosen-man/driver-driver/releases/latest)** · [GitHub](../../README.md) · [v0.9.4](https://github.com/chosen-man/driver-driver/releases/tag/v0.9.4)
 
-> Menu versi 0.9.3 tersedia dalam bahasa Inggris. APK digunakan untuk menginstal Driver Driver. File ZIP atau ADPKG yang kamu pilih di emulator berisi driver.
+> APK digunakan untuk menginstal Driver Driver. File ZIP atau ADPKG yang kamu pilih di emulator berisi driver.
 
 ## Perlu ganti driver?
 
@@ -15,27 +15,27 @@ Kalau tampilan game sudah bagus dan lancar, pakai saja driver sistem. Kalau teks
 ## Coba satu game dulu
 
 1. Di bagian **Assets** di GitHub, unduh dan instal file **.apk**. Aplikasi ini butuh Android 8 atau lebih baru. Beberapa driver butuh versi Android yang lebih baru lagi. Kamu tidak perlu akses root atau akun GitHub.
-2. Pilih **Simple** kalau baru pertama kali menggunakan driver atau **Advanced** untuk membandingkan versi. Panduan ini mengajakmu mencoba langsung tombol di aplikasi. Ketuk **Skip** kapan saja untuk melewatinya.
+2. Ketuk ikon bola dunia untuk memilih bahasa. Pilih <strong>Sederhana</strong> untuk mengikuti panduan atau <strong>Lanjutan</strong> untuk membandingkan versi dan mengikuti kreator. Kamu bisa ganti bahasa di <strong>Setelan → Tampilan → Bahasa</strong>.
 
-<img src="../screenshots/guide/modes.png" alt="Pilih mode Simple atau Advanced" width="640">
+<img src="images/id-mode.png" alt="Memilih mode di ponsel" width="210">
 
-3. Ketuk **Choose a folder**. Di pemilih file Android, buat folder **Drivers** di dalam Dokumen. Buka folder itu, lalu ketuk **Gunakan folder ini** dan **Izinkan**.
+3. Pilih folder yang bisa dibuka dari emulator. Di Android 10 ke atas, opsi <strong>Unduhan → Driver Driver</strong> akan memisahkan file berdasarkan kreator. Kalau pemilih folder tersedia, kamu juga bisa membuat folder di Dokumen.
 4. Periksa GPU dan baca catatan kreator. Kalau ragu, tetap pakai driver sistem. Kalau cocok, unduh satu file ZIP atau ADPKG dan jangan diekstrak.
 
-<img src="../screenshots/guide/simple-start.png" alt="Pilih folder untuk menyimpan driver" width="640">
+<img src="images/id-home.png" alt="Daftar rilis yang difilter menurut GPU di konsol genggam" width="710">
 
 ## Coba satu driver dan kembali ke versi sebelumnya jika perlu
 
-Setelah selesai mengunduh, ketuk **Show install steps**. Di mode lanjutan, buka **My drivers → Install guide**. Catat driver yang sedang dipakai. Buka pengaturan grafis game di emulator, lalu cari **Driver GPU** atau **Driver manager**. Impor dan pilih file tadi. Jalankan ulang game dan coba adegan yang sama.
+Setelah selesai mengunduh, ketuk <strong>Lihat langkah pemasangan</strong>. Di mode lanjutan, buka <strong>Driver saya → Panduan pemasangan</strong>. Catat driver yang sedang dipakai. Buka pengaturan grafis game di emulator, lalu cari **Driver GPU** atau **Driver manager**. Impor dan pilih file tadi. Jalankan ulang game dan coba adegan yang sama.
 
-<img src="../screenshots/guide/install.png" alt="Cek folder dan nama file sebelum membuka emulator" width="640">
+<img src="images/id-install.png" alt="Cek folder dan nama file sebelum membuka emulator" width="710">
 
 Kalau hasilnya lebih buruk, tutup game, pilih **Sistem**, **Default**, atau driver terakhir yang berfungsi, lalu buka lagi game-nya. Driver sistem Android tetap seperti semula.
 
-<img src="../screenshots/guide/switch-back.png" alt="Kembali ke driver terakhir yang berfungsi" width="640">
+<img src="images/id-recover.png" alt="Kembali ke driver terakhir yang berfungsi" width="710">
 
 ## Ikuti pembaruan dari kreator
 
-Di mode **Advanced**, selesaikan panduan atau ketuk **Skip**. Buka **Drivers → Creators → Add own** dan ketuk **Continue** jika muncul. Tempel tautan repositori publik GitHub atau ketik `pemilik/repositori`, lalu ketuk **Add source**. Cari file driver di bagian **Releases**. Lewati arsip kode sumber yang dibuat otomatis oleh GitHub.
+Di mode <strong>Lanjutan</strong>, selesaikan panduan atau ketuk <strong>Lewati</strong>. Buka <strong>Driver → Kreator → Tambah</strong> dan ketuk <strong>Lanjutkan</strong> jika muncul. Tempel tautan repositori publik GitHub atau ketik `pemilik/repositori`, lalu ketuk <strong>Tambah sumber</strong>. Cari file driver di bagian **Releases**. Lewati arsip kode sumber yang dibuat otomatis oleh GitHub.
 
 **[Laporkan masalah](https://github.com/chosen-man/driver-driver/issues/new)** · Sertakan GPU, versi Android, emulator, game, dan nama file driver. Jangan sertakan kode masuk, data pribadi, atau file pribadi.

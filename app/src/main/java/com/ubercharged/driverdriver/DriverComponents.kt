@@ -1,8 +1,14 @@
 package com.ubercharged.driverdriver
 
+import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
@@ -34,15 +40,41 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 internal val type: Typography @Composable get() = MaterialTheme.typography
 
-private val destinations = listOf(
-    "Drivers" to Icons.Outlined.Layers,
-    "My drivers" to Icons.Outlined.FolderOpen,
-    "Games" to Icons.Outlined.SportsEsports,
-)
+/** Keep controller and keyboard focus distinct from selection and the walkthrough hint. */
+@Composable
+internal fun Modifier.focusOutline(): Modifier {
+    var focused by remember { mutableStateOf(false) }
+    val ring = if (focused) Modifier.border(3.dp, Accent, MaterialTheme.shapes.medium) else Modifier
+    return this.onFocusChanged { focused = it.isFocused }.then(ring)
+}
+
+internal enum class Destination(@androidx.annotation.StringRes val label: Int, val icon: ImageVector) {
+    DRIVERS(R.string.drivers, Icons.Outlined.Layers),
+    LIBRARY(R.string.my_drivers, Icons.Outlined.FolderOpen),
+    GAMES(R.string.games, Icons.Outlined.SportsEsports),
+}
+
+@Composable
+internal fun headerBrandWidth(width: Dp): Dp? {
+    if (width < 736.dp) return null
+    val density = LocalDensity.current
+    val measure = androidx.compose.ui.text.rememberTextMeasurer()
+    val style = type.labelLarge
+    val labels = Destination.entries.map { stringResource(it.label) }
+    val total = remember(measure, labels, style) {
+        labels.sumOf { measure.measure(it, style, softWrap = false).size.width }
+    }
+    // Reserve the actions, tabs, outside padding and breathing room. The wordmark
+    // can shrink to the logo before navigation needs a second row.
+    val reserved = 48.dp * 4 + 56.dp * 3 + 8.dp + 40.dp + 20.dp
+    val available = width - reserved - with(density) { total.toDp() }
+    return available.takeIf { it >= 60.dp }?.coerceAtMost(208.dp)
+}
 
 @Composable
 private fun BrandMark(modifier: Modifier, label: String? = null) {
@@ -81,31 +113,31 @@ internal fun AdaptiveBrand(modifier: Modifier) {
 
 @Composable
 internal fun CoffeeButton(open: () -> Unit) {
-    IconButton(onClick = open) {
-        Icon(Icons.Outlined.Coffee, "Buy me a coffee, optional tips", tint = Muted, modifier = Modifier.size(21.dp))
+    IconButton(modifier = Modifier.focusOutline(), onClick = open) {
+        Icon(Icons.Outlined.Coffee, stringResource(R.string.tip_accessible), tint = Muted, modifier = Modifier.size(21.dp))
     }
 }
 
 @Composable
 internal fun DriverHeader(
-    selected: String, inline: Boolean, select: (String) -> Unit,
-    star: () -> Unit, coffee: () -> Unit, help: () -> Unit, settings: () -> Unit, guideTab: String? = null,
+    selected: Destination, brandWidth: Dp?, select: (Destination) -> Unit,
+    star: () -> Unit, coffee: () -> Unit, help: () -> Unit, settings: () -> Unit, guideTab: Destination? = null,
 ) {
     Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (inline) {
-            Brand(Modifier.widthIn(max = 215.dp))
+        if (brandWidth != null) {
+            AdaptiveBrand(Modifier.width(brandWidth))
             Spacer(Modifier.weight(1f))
             Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                destinations.forEach { (title, icon) ->
-                    val active = title == selected
+                Destination.entries.forEach { destination ->
+                    val active = destination == selected
                     val tint by animateColorAsState(if (active) Accent else Muted, tween(170), label = "Tab text")
                     val fill by animateColorAsState(if (active) AccentDim else Color.Transparent, tween(170), label = "Selected tab")
-                    Box(Modifier.heightIn(min = 48.dp).guideTarget(title == guideTab).clip(MaterialTheme.shapes.medium)
-                        .selectable(active, role = Role.Tab, onClick = { select(title) }), contentAlignment = Alignment.Center) {
+                    Box(Modifier.focusOutline().heightIn(min = 48.dp).guideTarget(destination == guideTab).clip(MaterialTheme.shapes.medium)
+                        .selectable(active, role = Role.Tab, onClick = { select(destination) }), contentAlignment = Alignment.Center) {
                         Row(Modifier.background(fill, MaterialTheme.shapes.small).padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
-                            Text(title, style = type.labelLarge, color = tint)
+                            Icon(destination.icon, null, tint = tint, modifier = Modifier.size(20.dp))
+                            Text(stringResource(destination.label), style = type.labelLarge, color = tint)
                         }
                     }
                 }
@@ -114,21 +146,21 @@ internal fun DriverHeader(
         } else {
             AdaptiveBrand(Modifier.weight(1f))
         }
-        IconButton(onClick = star) {
-            Icon(Icons.Outlined.StarOutline, "Star Driver Driver on GitHub", tint = Accent, modifier = Modifier.size(23.dp))
+        IconButton(modifier = Modifier.focusOutline(), onClick = star) {
+            Icon(Icons.Outlined.StarOutline, stringResource(R.string.star_project), tint = Accent, modifier = Modifier.size(23.dp))
         }
         CoffeeButton(coffee)
-        IconButton(onClick = help) { Icon(Icons.AutoMirrored.Outlined.HelpOutline, "Help", tint = Muted, modifier = Modifier.size(22.dp)) }
-        IconButton(onClick = settings) { Icon(Icons.Outlined.Settings, "Settings", tint = OnSurface, modifier = Modifier.size(22.dp)) }
+        IconButton(modifier = Modifier.focusOutline(), onClick = help) { Icon(Icons.AutoMirrored.Outlined.HelpOutline, stringResource(R.string.help), tint = Muted, modifier = Modifier.size(22.dp)) }
+        IconButton(modifier = Modifier.focusOutline(), onClick = settings) { Icon(Icons.Outlined.Settings, stringResource(R.string.settings), tint = OnSurface, modifier = Modifier.size(22.dp)) }
     }
 }
 
 @Composable
-internal fun CompactDestinations(selected: String, select: (String) -> Unit, guideTab: String? = null) {
+internal fun CompactDestinations(selected: Destination, select: (Destination) -> Unit, guideTab: Destination? = null) {
     NavigationBar(containerColor = Panel, tonalElevation = 0.dp, windowInsets = WindowInsets(0)) {
-        destinations.forEach { (title, icon) ->
-            NavigationBarItem(selected = selected == title, onClick = { select(title) }, modifier = Modifier.guideTarget(title == guideTab),
-                icon = { Icon(icon, null) }, label = { Text(title, style = type.labelMedium) },
+        Destination.entries.forEach { destination ->
+            NavigationBarItem(selected = selected == destination, onClick = { select(destination) }, modifier = Modifier.focusOutline().guideTarget(destination == guideTab),
+                icon = { Icon(destination.icon, null) }, label = { Text(stringResource(destination.label), style = type.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                 colors = NavigationBarItemDefaults.colors(selectedIconColor = Accent, selectedTextColor = Accent,
                     indicatorColor = AccentDim, unselectedIconColor = Muted, unselectedTextColor = Muted))
         }
@@ -141,11 +173,11 @@ internal fun SearchField(
     submit: (() -> Unit)? = null,
 ) {
     val focus = LocalFocusManager.current
-    TextField(value, update, modifier.semantics { contentDescription = hint }, singleLine = true,
+    TextField(value, update, modifier.focusOutline().semantics { contentDescription = hint }, singleLine = true,
         textStyle = type.bodyLarge, placeholder = { Text(hint, style = type.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         leadingIcon = { Icon(Icons.Outlined.Search, null, Modifier.size(22.dp)) },
         trailingIcon = if (value.isEmpty()) null else ({
-            IconButton(onClick = { update("") }) { Icon(Icons.Outlined.Close, "Clear search", Modifier.size(20.dp)) }
+            IconButton(modifier = Modifier.focusOutline(), onClick = { update("") }) { Icon(Icons.Outlined.Close, stringResource(R.string.clear_search), Modifier.size(20.dp)) }
         }),
         keyboardOptions = KeyboardOptions(imeAction = if (submit == null) ImeAction.Done else ImeAction.Search),
         keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }, onSearch = {
@@ -166,7 +198,7 @@ internal fun ToolButton(
     guided: Boolean = false, action: () -> Unit,
 ) {
     val color = when { !enabled -> Muted.copy(.55f); selected -> Accent; else -> OnSurface }
-    TextButton(onClick = action, enabled = enabled, shape = MaterialTheme.shapes.small, modifier = Modifier.guideTarget(guided),
+    TextButton(onClick = action, enabled = enabled, shape = MaterialTheme.shapes.small, modifier = Modifier.focusOutline().guideTarget(guided),
         colors = ButtonDefaults.textButtonColors(contentColor = color,
             containerColor = if (selected) AccentDim else Color.Transparent),
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 9.dp)) {
@@ -211,7 +243,7 @@ internal fun SectionTitle(text: String, icon: ImageVector) {
 
 @Composable
 internal fun CheckRow(title: String, detail: String, checked: Boolean, change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
+    Row(Modifier.fillMaxWidth().focusOutline().clip(MaterialTheme.shapes.small)
         .toggleable(checked, role = Role.Switch, onValueChange = change).heightIn(min = 52.dp).padding(vertical = 7.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -219,5 +251,41 @@ internal fun CheckRow(title: String, detail: String, checked: Boolean, change: (
             Text(detail, color = Muted, style = type.bodySmall)
         }
         Switch(checked, onCheckedChange = null)
+    }
+}
+
+@Composable
+internal fun VisibleScrollIndicator(
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    modifier: Modifier = Modifier,
+) {
+    val trackColor = Line.copy(alpha = .7f)
+    val thumbColor = Muted.copy(alpha = .75f)
+    Canvas(modifier.width(3.dp).fillMaxHeight()) {
+        val layout = listState.layoutInfo
+        val totalItems = layout.totalItemsCount
+        val visibleItems = layout.visibleItemsInfo
+        if (visibleItems.isEmpty() || totalItems == 0 || (!listState.canScrollForward && !listState.canScrollBackward)) return@Canvas
+
+        val visibleFraction = if (totalItems == 1) {
+            (layout.viewportSize.height.toFloat() / visibleItems.single().size.coerceAtLeast(1)).coerceIn(.1f, 1f)
+        } else (visibleItems.size.toFloat() / totalItems).coerceIn(.12f, .72f)
+        val thumbHeight = (size.height * visibleFraction).coerceAtLeast(32.dp.toPx()).coerceAtMost(size.height)
+        val firstItem = visibleItems.firstOrNull()
+        val itemProgress = if (firstItem == null || firstItem.size == 0) 0f
+            else (-firstItem.offset.toFloat() / firstItem.size).coerceIn(0f, 1f)
+        val maxFirstIndex = (totalItems - visibleItems.size).coerceAtLeast(1)
+        val progress = if (totalItems == 1 && firstItem != null) {
+            (-firstItem.offset.toFloat() / (firstItem.size - layout.viewportSize.height).coerceAtLeast(1)).coerceIn(0f, 1f)
+        } else ((listState.firstVisibleItemIndex + itemProgress) / maxFirstIndex).coerceIn(0f, 1f)
+        val thumbTop = (size.height - thumbHeight) * progress
+
+        drawRoundRect(color = trackColor, cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.width / 2f))
+        drawRoundRect(
+            color = thumbColor,
+            topLeft = Offset(0f, thumbTop),
+            size = Size(size.width, thumbHeight),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.width / 2f),
+        )
     }
 }

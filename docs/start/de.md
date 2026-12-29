@@ -2,11 +2,11 @@
 
 [English](en.md) · [Español](es.md) · [Português (Brasil)](pt-BR.md) · [Français](fr.md) · **Deutsch** · [Italiano](it.md) · [日本語](ja.md) · [简体中文](zh-Hans.md) · [한국어](ko.md) · [Bahasa Indonesia](id.md) · [Русский](ru.md)
 
-Finde Grafiktreiber für deinen Emulator, folge den Entwicklern auf GitHub und merke dir, welche Version bei welchem Spiel funktioniert hat.
+Finde Grafiktreiber für deinen Emulator, folge den Entwicklern auf GitHub und merke dir, welche Version bei welchem Spiel funktioniert hat. Mit einem passenden Emulator kannst du die App auf dem Smartphone, Tablet, Handheld oder Android TV nutzen.
 
-**[Aktuelle APK herunterladen](https://github.com/chosen-man/driver-driver/releases/latest)** · [GitHub](../../README.md) · [v0.9.3](https://github.com/chosen-man/driver-driver/releases/tag/v0.9.3)
+**[Aktuelle APK herunterladen](https://github.com/chosen-man/driver-driver/releases/latest)** · [GitHub](../../README.md) · [v0.9.4](https://github.com/chosen-man/driver-driver/releases/tag/v0.9.4)
 
-> Die Menüs in Version 0.9.3 sind auf Englisch. Mit der APK installierst du Driver Driver. Die ZIP- oder ADPKG-Datei wählst du im Emulator aus.
+> Mit der APK installierst du Driver Driver. Die ZIP- oder ADPKG-Datei wählst du im Emulator aus.
 
 ## Brauche ich einen anderen Treiber?
 
@@ -15,27 +15,27 @@ Wenn das Spiel flüssig läuft und die Grafik stimmt, bleib beim Systemtreiber. 
 ## Ein Spiel testen
 
 1. Installiere die **.apk** unter **Assets** auf GitHub. Für die App brauchst du mindestens Android 8, für manche Treiber eine neuere Version. Root-Zugriff und ein GitHub-Konto sind dafür nicht nötig.
-2. Wähle **Simple** für deinen ersten Treiber oder **Advanced**, um Versionen zu vergleichen. Die Anleitung führt dich direkt durch die App. Mit **Skip** kannst du sie jederzeit beenden.
+2. Tippe auf die Weltkugel und wähle deine Sprache. Mit <strong>Einfach</strong> wirst du Schritt für Schritt begleitet. Mit <strong>Erweitert</strong> kannst du Versionen vergleichen und Entwicklern folgen. Die Sprache lässt sich unter <strong>Einstellungen → Darstellung → Sprache</strong> ändern.
 
-<img src="../screenshots/guide/modes.png" alt="Simple oder Advanced wählen" width="640">
+<img src="images/de-mode.png" alt="Moduswahl auf einem Smartphone" width="210">
 
-3. Tippe auf **Choose a folder**. Erstelle in der Android-Dateiauswahl unter Dokumente einen Ordner namens **Drivers**. Öffne ihn und bestätige mit **Diesen Ordner verwenden** und **Zulassen**.
+3. Wähle einen Ordner, den dein Emulator öffnen kann. Ab Android 10 sortiert die App die Dateien unter <strong>Downloads → Driver Driver</strong> nach Entwickler. Über die Ordnerauswahl kannst du auch einen Ordner in „Dokumente“ anlegen, sofern verfügbar.
 4. Vergleiche deine GPU mit den Angaben des Entwicklers. Bleib im Zweifel beim Systemtreiber. Passt der Treiber, lade eine ZIP- oder ADPKG-Datei herunter und lass sie unverändert.
 
-<img src="../screenshots/guide/simple-start.png" alt="Ordner für die Treiber auswählen" width="640">
+<img src="images/de-home.png" alt="Nach GPU gefilterte Treiber auf einem Handheld" width="710">
 
 ## Einen Treiber testen und bei Bedarf zurückwechseln
 
-Tippe nach dem Download auf **Show install steps**. Im erweiterten Modus öffnest du **My drivers → Install guide**. Notiere den bisherigen Treiber. Suche in den Grafikeinstellungen des Spiels im Emulator nach **GPU-Treiber** oder **Driver manager**. Importiere die Datei und wähle sie aus. Starte das Spiel neu und teste dieselbe Szene.
+Tippe nach dem Download auf <strong>Anleitung anzeigen</strong>. Im erweiterten Modus öffnest du <strong>Meine Treiber → Installation</strong>. Notiere den bisherigen Treiber. Suche in den Grafikeinstellungen des Spiels im Emulator nach **GPU-Treiber** oder **Driver manager**. Importiere die Datei und wähle sie aus. Starte das Spiel neu und teste dieselbe Szene.
 
-<img src="../screenshots/guide/install.png" alt="Vor dem Öffnen des Emulators Ordner und Dateinamen prüfen" width="640">
+<img src="images/de-install.png" alt="Vor dem Öffnen des Emulators Ordner und Dateinamen prüfen" width="710">
 
 Läuft es schlechter, schließe das Spiel, wähle **System**, **Standard** oder den letzten funktionierenden Treiber und starte es erneut. Der Systemtreiber von Android bleibt unverändert.
 
-<img src="../screenshots/guide/switch-back.png" alt="Zum letzten funktionierenden Treiber wechseln" width="640">
+<img src="images/de-recover.png" alt="Zum letzten funktionierenden Treiber wechseln" width="710">
 
 ## Einem Entwickler folgen
 
-Schließe in **Advanced** die Anleitung ab oder tippe auf **Skip**. Öffne **Drivers → Creators → Add own** und tippe auf **Continue**, falls der Hinweis erscheint. Füge den Link zum öffentlichen GitHub-Repository oder `Name/Repository` ein und tippe auf **Add source**. Die Treiber findest du unter **Releases**. Lass die automatisch erstellten Quellcodearchive aus.
+Schließe in <strong>Erweitert</strong> die Anleitung ab oder tippe auf <strong>Überspringen</strong>. Öffne <strong>Treiber → Entwickler → Hinzufügen</strong> und tippe auf <strong>Weiter</strong>, falls der Hinweis erscheint. Füge den Link zum öffentlichen GitHub-Repository oder `Name/Repository` ein und tippe auf <strong>Quelle hinzufügen</strong>. Die Treiber findest du unter **Releases**. Lass die automatisch erstellten Quellcodearchive aus.
 
 **[Problem melden](https://github.com/chosen-man/driver-driver/issues/new)** · Nenne GPU, Android-Version, Emulator, Spiel und Dateinamen. Lass Anmeldecodes, persönliche Daten und private Dateien weg.

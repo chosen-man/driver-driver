@@ -24,7 +24,7 @@ data class PendingLogin(val code: GitHubDeviceCode, val expires: Long, val next:
     }
 }
 
-data class LoginStatus(val code:GitHubDeviceCode?=null, val busy:Boolean=false, val message:String?=null,
+data class LoginStatus(val code:GitHubDeviceCode?=null, val busy:Boolean=false, val message: UiMessage? = null,
                        val user:String?=null, val failed:Boolean=false)
 
 // One poller per app process. An activity can disappear while GitHub is in the foreground.
@@ -40,14 +40,14 @@ class SignIn(context:Context) {
 
     fun checkApproval() {
         if (job?.isActive==true) {
-            if (state.value.busy) state.value=state.value.copy(message="Checking at GitHub’s next allowed interval…")
+            if (state.value.busy) state.value=state.value.copy(message=msg(R.string.next_interval))
         } else resume()
     }
 
     fun cancel() {
         job?.cancel()
         store.rememberPending(null)
-        state.value=LoginStatus(message="GitHub sign-in cancelled.")
+        state.value=LoginStatus(message=msg(R.string.login_cancelled))
     }
 
     fun acknowledge() {
@@ -59,23 +59,23 @@ class SignIn(context:Context) {
         job=scope.launch {
             try {
                 var pending=if(fresh) {
-                    state.value=LoginStatus(busy=true,message="Requesting a GitHub code…")
+                    state.value=LoginStatus(busy=true,message=msg(R.string.requesting_code))
                     val code=withContext(Dispatchers.IO) { auth.begin() }
                     val now=System.currentTimeMillis()
                     PendingLogin(code,now+code.expiresIn*1000L,now).later(now,false)
-                } else withContext(Dispatchers.IO) { store.pending() } ?: error("Saved sign-in could not be resumed. Request another code.")
-                state.value=LoginStatus(pending.code,true,"Waiting for GitHub approval…")
+                } else withContext(Dispatchers.IO) { store.pending() } ?: fail(msg(R.string.login_resume_failed))
+                state.value=LoginStatus(pending.code,true,msg(R.string.waiting_github))
                 while(isActive) {
                     store.rememberPending(pending)
                     delay((minOf(pending.expires,pending.next)-System.currentTimeMillis()).coerceAtLeast(0L))
-                    check(System.currentTimeMillis()<pending.expires) { "GitHub code expired. Request another code." }
+                    if (System.currentTimeMillis() >= pending.expires) fail(msg(R.string.code_expired))
                     val request=pending
                     pending=request.later(System.currentTimeMillis(),false)
                     store.rememberPending(pending)
                     val response=try {
                         withContext(Dispatchers.IO) { auth.poll(request.code) }
                     } catch(e:java.io.IOException) {
-                        state.value=LoginStatus(request.code,true,"Connection interrupted. Retrying automatically…")
+                        state.value=LoginStatus(request.code,true,msg(R.string.connection_retry))
                         pending=request.later(System.currentTimeMillis(),false)
                         continue
                     }
@@ -88,23 +88,23 @@ class SignIn(context:Context) {
                             }
                         }
                         store.finish(token,user)
-                        state.value=LoginStatus(user=user,message="Signed in as @$user.")
+                        state.value=LoginStatus(user=user,message=msg(R.string.signed_in, user))
                         return@launch
                     }
                     val slow=when(response.optString("error")) {
                         "authorization_pending" -> false
                         "slow_down" -> true
-                        "access_denied" -> error("GitHub authorization declined.")
-                        "expired_token" -> error("GitHub code expired. Request another code.")
-                        else -> error("GitHub could not verify this code.")
+                        "access_denied" -> fail(msg(R.string.auth_declined))
+                        "expired_token" -> fail(msg(R.string.code_expired))
+                        else -> fail(msg(R.string.invalid_code))
                     }
                     pending=request.later(System.currentTimeMillis(),slow)
-                    state.value=LoginStatus(pending.code,true,"Waiting for approval. Checking every ${pending.code.interval}s.")
+                    state.value=LoginStatus(pending.code,true,msg(R.string.checking_interval, pending.code.interval))
                 }
             } catch(e:CancellationException) { throw e }
             catch(e:Exception) {
                 store.rememberPending(null)
-                state.value=LoginStatus(message=if(e is IllegalStateException) e.message else "Could not connect to GitHub. Try again.",failed=true)
+                state.value=LoginStatus(message=if (e is AppFailure) e.problem.message else msg(R.string.github_unreachable),failed=true)
             }
         }
     }

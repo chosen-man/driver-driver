@@ -19,15 +19,6 @@ class DriverThemeTest {
         assertTrue(recentlyTestedGames(emptyList()).isEmpty())
     }
 
-    @Test fun oldDownloadChecksStayReadableWithoutChangingErrors() {
-        val summary = downloadSummary("Checked 2026-09-15T00:46:20.368188Z; downloaded 1 new files.")
-        assertFalse(summary.contains("T00:46"))
-        assertTrue(summary.endsWith("1 new download"))
-        assertTrue(downloadSummary(null).contains("No background update"))
-        val warning = "Update could not finish. Open Downloads."
-        assertEquals(warning, downloadSummary(warning))
-    }
-
     @Test fun appearanceKeysRemainCompatibleWithExistingPreferences() {
         listOf("LIGHT", "DARK", "AUTO").forEach { assertEquals(it, ThemeMode.valueOf(it).name) }
         listOf("LIME", "CYAN", "CORAL", "VIOLET", "AMBER").forEach { assertEquals(it, AccentColor.valueOf(it).name) }

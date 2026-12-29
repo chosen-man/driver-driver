@@ -46,7 +46,9 @@ data class AppRelease private constructor(val version: String) {
         }
 
         // No device, catalog or sign-in data is needed to look up an app update.
-        fun latest(): AppRelease {
+        fun latest(context: android.content.Context? = null): AppRelease {
+            val quota = GitHubQuota(context)
+            if (quota.until(false) != null) throw ReleaseCheckFailure(UpdateProblem.LIMIT)
             val connection = URL("https://api.github.com/repos/$REPOSITORY/releases/latest")
                 .openConnection() as HttpURLConnection
             return try {
@@ -55,13 +57,13 @@ data class AppRelease private constructor(val version: String) {
                 connection.instanceFollowRedirects = false
                 connection.setRequestProperty("Accept", "application/vnd.github+json")
                 connection.setRequestProperty("User-Agent", "DriverDriver-Android")
-                when (connection.responseCode) {
-                    200 -> connection.inputStream.bufferedReader().use { reader ->
-                        fromGitHub(JSONObject(reader.readText()))
-                            ?: error("The latest release has no matching APK yet. Try again later.")
-                    }
-                    403, 429 -> error("GitHub limited update checks. Try again later.")
-                    else -> error("Couldn’t check GitHub for an app update. Try again later.")
+                val code = connection.responseCode
+                quota.observe(connection, code, signed = false)
+                when (code) {
+                    200 -> fromGitHub(JSONObject(connection.inputStream.readApiText()))
+                        ?: throw ReleaseCheckFailure(UpdateProblem.MISSING_APK)
+                    403, 429 -> throw ReleaseCheckFailure(UpdateProblem.LIMIT)
+                    else -> throw ReleaseCheckFailure(UpdateProblem.UNAVAILABLE)
                 }
             } finally {
                 connection.disconnect()
@@ -70,13 +72,33 @@ data class AppRelease private constructor(val version: String) {
     }
 }
 
+enum class UpdateProblem(@androidx.annotation.StringRes val message: Int) {
+    MISSING_APK(R.string.update_no_apk),
+    LIMIT(R.string.update_rate),
+    UNAVAILABLE(R.string.update_failed),
+    OFFLINE(R.string.update_offline);
+
+    companion object {
+        // Older releases stored an English exception message. Don't surface stale or untrusted text.
+        fun restore(value: String?) = value?.let { code -> entries.find { it.name == code } ?: UNAVAILABLE }
+    }
+}
+
+internal class ReleaseCheckFailure(val reason: UpdateProblem) : Exception()
+
+internal fun updateProblem(failure: Exception) = when (failure) {
+    is ReleaseCheckFailure -> failure.reason
+    is java.io.IOException -> UpdateProblem.OFFLINE
+    else -> UpdateProblem.UNAVAILABLE
+}
+
 data class AppUpdateState(
     val automatic: Boolean = true,
     val available: AppRelease? = null,
     val checkedAt: Long = 0,
     val dismissed: String? = null,
     val checking: Boolean = false,
-    val error: String? = null,
+    val error: UpdateProblem? = null,
     val notificationsAllowed: Boolean = false,
 ) {
     val banner get() = available?.takeIf { automatic && it.version != dismissed }

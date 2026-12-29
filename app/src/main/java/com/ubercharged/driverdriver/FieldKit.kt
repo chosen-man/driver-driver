@@ -1,5 +1,6 @@
 package com.ubercharged.driverdriver
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -54,7 +55,8 @@ fun FieldPatch() {
 fun FieldPoster(modifier: Modifier, compact: Boolean, pins: Int, onPins: () -> Unit) {
     Box(modifier,contentAlignment=if(compact) Alignment.BottomStart else Alignment.BottomCenter) {
         TextButton(onClick=onPins, modifier=Modifier.padding(8.dp).background(Color(0xB5090B07),CutCornerShape(5.dp))) {
-            Text(if(pins==0) "MY LOADOUT  ›" else "★  PINNED  /  "+pins.toString().padStart(2,'0'),
+            Text(if (pins == 0) stringResource(R.string.loadout).uppercase() + "  ›"
+                else "★  " + stringResource(R.string.pins).uppercase() + "  /  " + pins.toString().padStart(2, '0'),
                 color=Color(0xFFFFE9C5),fontFamily=FontFamily.Monospace,fontWeight=FontWeight.Bold,letterSpacing=1.sp,fontSize=12.sp)
         }
     }

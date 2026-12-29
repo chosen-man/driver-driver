@@ -1,7 +1,6 @@
 package com.ubercharged.driverdriver
 
-import android.content.ClipData
-import android.content.ClipboardManager
+import androidx.compose.ui.res.stringResource
 import android.content.Intent
 import android.provider.DocumentsContract
 import android.widget.Toast
@@ -31,16 +30,22 @@ private val emulators = listOf(
     "Vita3K" to "org.vita3k.emulator",
 )
 
+@Composable
 private fun folderLabel(entry: SavedDriver, file: String): String {
     val uri = entry.documentUri?.toUri() ?: return entry.creator
+    if (uri.isDownloadItem() && !entry.relinked) return LocalContext.current.folderDisplayName(DOWNLOADS_LABEL) + " → " + entry.creator
     if (uri.authority == "com.android.externalstorage.documents") {
         val id = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull()
         if (id != null && id.endsWith("/$file")) {
-            val storage = if (id.startsWith("primary:")) "Internal storage" else "External storage"
+            val storage = when (id.substringBefore(':')) {
+                "primary" -> stringResource(R.string.internal_storage)
+                "home" -> stringResource(R.string.internal_storage) + " → " + stringResource(R.string.documents)
+                else -> stringResource(R.string.external_storage)
+            }
             return storage + " → " + id.substringAfter(':').substringBeforeLast('/').replace("/", " → ")
         }
     }
-    return if (entry.relinked) "Your linked file" else "Your download folder → ${entry.creator}"
+    return if (entry.relinked) stringResource(R.string.linked_file) else stringResource(R.string.download_folder_creator, entry.creator)
 }
 
 @Composable
@@ -50,6 +55,7 @@ internal fun InstallDialog(
     onLaunched: (() -> Unit)? = null, onNotes: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val fileLabel = stringResource(R.string.driver_file)
     val result by produceState<InstallCheck?>(null, entry.documentUri, entry.asset.archiveKey, entry.checksum) {
         value = null
         value = withContext(Dispatchers.IO) { checkForImport(context, entry) }
@@ -67,16 +73,20 @@ internal fun InstallDialog(
                 BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                     val stack = onSkip != null && maxWidth < 430.dp * LocalDensity.current.fontScale
                     val actions = @Composable {
-                        if (onSkip != null) TextButton(onClick = onSkip) { Text("Skip") }
+                        if (onSkip != null) TextButton(onClick = onSkip) { Text(stringResource(R.string.skip)) }
                         if (onTest != null && checked != null && checked.issue == null) {
-                            Button(onClick = onTest) { Text("How did it run?") }
-                        } else TextButton(onClick = onDismiss) { Text("Done") }
+                            Button(onClick = onTest) { Text(stringResource(R.string.how_ran)) }
+                        } else TextButton(onClick = onDismiss) { Text(stringResource(R.string.done)) }
                     }
                     if (stack) Column {
-                        Text("Install in your emulator", style = type.titleMedium, modifier = Modifier.padding(top = 6.dp))
+                        Text(stringResource(R.string.install_emulator), style = type.titleMedium, modifier = Modifier.padding(top = 6.dp))
                         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { actions() }
                     } else Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (onSkip == null) "Use in your emulator" else "Install in your emulator",
+                        Text(stringResource(when {
+                            checked?.issue != null -> R.string.package_details
+                            onSkip == null -> R.string.use_in_emulator
+                            else -> R.string.install_emulator
+                        }),
                             Modifier.weight(1f), style = type.titleMedium)
                         actions()
                     }
@@ -85,47 +95,47 @@ internal fun InstallDialog(
                 BoxWithConstraints(Modifier.verticalScroll(rememberScrollState()).padding(18.dp)) {
                     when {
                         checked == null -> Column {
-                            Text("Checking the saved driver…")
+                            Text(stringResource(R.string.checking_saved))
                             LinearProgressIndicator(Modifier.fillMaxWidth())
                         }
                         checked.issue != null -> Column {
-                            Text(checked.issue, color = Warning)
-                            Text("Keep using System or Default. Review or replace this file in Advanced → My drivers.")
-                            if (onAnother != null) ToolButton("Try another driver", Icons.Outlined.Refresh, action = onAnother)
+                            Text(stringResource(checked.issue), color = Warning)
+                            if (checked.issue != R.string.raw_import && checked.issue != R.string.newer_android) Text(stringResource(R.string.review_or_replace))
+                            if (onAnother != null) ToolButton(stringResource(R.string.try_another_driver), Icons.Outlined.Refresh, action = onAnother)
                         }
                         else -> {
                             val wide = maxWidth >= 626.dp * LocalDensity.current.fontScale
                             val location = @Composable {
                                 Text(folderLabel(entry, checked.file), color = Accent, style = type.labelLarge)
                                 Text(checked.file, style = type.titleMedium)
+                                if (entry.fromBackup) Text(stringResource(R.string.backup_confirm),
+                                    color = Muted, style = type.bodySmall)
                             }
                             val steps = @Composable {
-                                GuideLine("1   Open your emulator", "Note the current driver. In the game’s settings or Graphics, find GPU driver or Driver manager.")
-                                GuideLine("2   Choose Install, Import or +", "Pick the file shown here. Keep it zipped. If there’s no driver menu, leave System selected.")
-                                GuideLine("3   Select the new driver", if (onTest == null)
-                                    "Restart the game. If it crashes or looks worse, switch back to System or your previous driver and restart."
-                                    else "Restart the game and return here. If you opened it yourself, tap How did it run? to continue.")
+                                GuideLine(stringResource(R.string.open_emulator_step), stringResource(R.string.note_driver))
+                                GuideLine(stringResource(R.string.import_step), stringResource(R.string.pick_zipped))
+                                GuideLine(stringResource(R.string.select_new_driver), if (onTest == null)
+                                    stringResource(R.string.restart_game)
+                                    else stringResource(R.string.restart_return))
                             }
                             val links = @Composable {
                                 FlowRow {
-                                    ToolButton("Copy filename", Icons.Outlined.ContentCopy) {
-                                        context.getSystemService(ClipboardManager::class.java)
-                                            .setPrimaryClip(ClipData.newPlainText("Driver file", checked.file))
-                                        if (android.os.Build.VERSION.SDK_INT < 33)
-                                            Toast.makeText(context, "Filename copied", Toast.LENGTH_SHORT).show()
+                                    ToolButton(stringResource(R.string.copy_filename), Icons.Outlined.ContentCopy) {
+                                        context.copyText(fileLabel, checked.file, R.string.filename_copied)
                                     }
-                                    if (onNotes != null) ToolButton("Log a test", Icons.Outlined.EditNote, action = onNotes)
+                                    if (onNotes != null) ToolButton(stringResource(R.string.log_test), Icons.Outlined.EditNote, action = onNotes)
                                 }
                                 if (apps.isNotEmpty()) {
                                     HorizontalDivider(color = Line)
-                                    Text("Open an emulator", style = type.titleMedium)
-                                    Text(if (onLaunched != null) "Use a shortcut and we’ll ask how it went when you return."
-                                        else "Shortcuts only. Driver support varies by version.", style = type.bodySmall)
+                                    Text(stringResource(R.string.open_emulator), style = type.titleMedium)
+                                    Text(if (onLaunched != null) stringResource(R.string.shortcut_result)
+                                        else stringResource(R.string.shortcut_versions), style = type.bodySmall)
                                     FlowRow {
                                         apps.forEach { (name, intent) ->
+                                            val fallback = stringResource(R.string.open_from_home, name)
                                             ToolButton(name, Icons.AutoMirrored.Outlined.OpenInNew) {
                                                 runCatching { context.startActivity(intent) }.onSuccess { onLaunched?.invoke() }.onFailure {
-                                                    Toast.makeText(context, "Open $name from your home screen.", Toast.LENGTH_SHORT).show()
+                                                    Toast.makeText(context, fallback, Toast.LENGTH_SHORT).show()
                                                 }
                                             }
                                         }
@@ -155,14 +165,14 @@ private fun GuideLine(title: String, body: String) {
 
 @Composable
 internal fun SimpleHelp(dismiss: () -> Unit, replay: () -> Unit) {
-    AlertDialog(onDismissRequest = dismiss, title = { Text("Driver basics") }, text = {
+    AlertDialog(onDismissRequest = dismiss, title = { Text(stringResource(R.string.driver_basics)) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            GuideLine("Do I need a driver?", "Your device already has one. If a game flickers, crashes or shows missing textures, a different driver may help. If it runs well, keep System or Default.")
-            GuideLine("What does Simple choose?", "One stable release from a creator you follow, based on your detected graphics chip. A model match comes first, then a family or unified build. Results vary by game.")
-            GuideLine("How do I install it?", "Choose a folder, download the file, then tap Show install steps. Your emulator selects the driver. Android’s system driver stays unchanged.")
-            GuideLine("Can I undo it?", "Choose System or Default in your emulator’s driver menu and restart the game. Keep your saves and your last working file.")
-            GuideLine("Need more control?", "Switch to Advanced in Settings for game reports, creator choices, file repair and older releases.")
+            GuideLine(stringResource(R.string.need_driver), stringResource(R.string.already_driver))
+            GuideLine(stringResource(R.string.simple_selects), stringResource(R.string.simple_selection_method))
+            GuideLine(stringResource(R.string.how_install), stringResource(R.string.simple_install))
+            GuideLine(stringResource(R.string.can_undo), stringResource(R.string.undo_emulator))
+            GuideLine(stringResource(R.string.need_control), stringResource(R.string.advanced_in_settings))
         }
-    }, confirmButton = { TextButton(onClick = dismiss) { Text("Got it") } },
-        dismissButton = { TextButton(onClick = replay) { Text("Start walkthrough") } })
+    }, confirmButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.got_it)) } },
+        dismissButton = { TextButton(onClick = replay) { Text(stringResource(R.string.start_tour)) } })
 }

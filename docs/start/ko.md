@@ -2,11 +2,11 @@
 
 [English](en.md) · [Español](es.md) · [Português (Brasil)](pt-BR.md) · [Français](fr.md) · [Deutsch](de.md) · [Italiano](it.md) · [日本語](ja.md) · [简体中文](zh-Hans.md) · **한국어** · [Bahasa Indonesia](id.md) · [Русский](ru.md)
 
-에뮬레이터에서 쓸 GPU 드라이버를 찾고, GitHub 개발자의 새 버전을 확인하고, 게임마다 잘 맞았던 버전을 기록할 수 있어요.
+에뮬레이터에서 쓸 GPU 드라이버를 찾고, GitHub 개발자의 새 버전을 확인하고, 게임마다 잘 맞았던 버전을 기록할 수 있어요. 드라이버를 가져올 수 있는 에뮬레이터라면 스마트폰, 태블릿, 휴대용 게임기, Android TV에서 사용할 수 있어요.
 
-**[최신 APK 다운로드](https://github.com/chosen-man/driver-driver/releases/latest)** · [GitHub](../../README.md) · [v0.9.3](https://github.com/chosen-man/driver-driver/releases/tag/v0.9.3)
+**[최신 APK 다운로드](https://github.com/chosen-man/driver-driver/releases/latest)** · [GitHub](../../README.md) · [v0.9.4](https://github.com/chosen-man/driver-driver/releases/tag/v0.9.4)
 
-> 0.9.3 버전의 메뉴는 영어로 표시돼요. APK로 Driver Driver를 설치하고 에뮬레이터에서는 ZIP 또는 ADPKG 파일을 선택하세요.
+> APK로 Driver Driver를 설치하고 에뮬레이터에서는 ZIP 또는 ADPKG 파일을 선택하세요.
 
 ## 드라이버를 바꿔야 하나요?
 
@@ -15,27 +15,27 @@
 ## 게임 하나로 테스트하기
 
 1. GitHub의 **Assets**에서 **.apk** 파일을 받아 설치하세요. 앱은 Android 8 이상에서 동작해요. 일부 드라이버는 더 최신 버전이 필요해요. 루팅이나 GitHub 계정은 필요 없어요.
-2. 드라이버를 처음 써 본다면 **Simple**, 여러 버전을 비교하고 싶다면 <strong>Advanced</strong>를 선택하세요. 앱을 직접 조작하면서 따라 하는 안내는 <strong>Skip</strong>을 눌러 언제든 끝낼 수 있어요.
+2. 지구본을 눌러 언어를 고르세요. 처음이라면 <strong>간편</strong> 모드로 시작하고, 버전을 비교하거나 개발자를 팔로우하려면 <strong>고급</strong> 모드를 선택하세요. 나중에 <strong>설정 → 화면 → 언어</strong> 메뉴에서 언어를 바꿀 수 있어요.
 
-<img src="../screenshots/guide/modes.png" alt="Simple과 Advanced 중에서 모드 선택" width="640">
+<img src="images/ko-mode.png" alt="스마트폰의 모드 선택 화면" width="210">
 
-3. <strong>Choose a folder</strong>를 누르세요. Android 파일 선택 화면에서 문서 폴더 안에 **Drivers** 폴더를 만들고 열어 주세요. <strong>이 폴더 사용</strong>을 누르고 <strong>허용</strong>을 선택하세요.
+3. 에뮬레이터에서 열 수 있는 폴더를 고르세요. Android 10 이상에서 <strong>다운로드 → Driver Driver</strong>를 선택하면 개발자별로 파일이 저장돼요. 폴더 선택 화면이 지원되면 문서 폴더 안에 새 폴더를 만들어도 돼요.
 4. GPU 모델과 개발자의 설명을 확인하세요. 지원 여부가 불확실하면 시스템 드라이버를 유지하세요. 호환된다면 ZIP 또는 ADPKG 파일 하나를 내려받고 압축을 풀지 마세요.
 
-<img src="../screenshots/guide/simple-start.png" alt="드라이버를 저장할 폴더 선택" width="640">
+<img src="images/ko-home.png" alt="휴대용 게임기에서 GPU에 맞춰 필터링한 목록" width="710">
 
 ## 드라이버를 시험해 보고 필요하면 이전 버전으로 돌아가기
 
-다운로드를 마치면 <strong>Show install steps</strong>를 누르세요. 고급 모드에서는 <strong>My drivers → Install guide</strong>를 여세요. 현재 드라이버를 적어 두세요. 에뮬레이터에서 게임의 그래픽 설정을 열고 **GPU 드라이버** 또는 **Driver manager** 메뉴에서 파일을 가져와 선택하세요. 게임을 다시 시작한 뒤 같은 장면을 비교해 보세요.
+다운로드를 마치면 <strong>설치 단계 보기</strong>를 누르세요. 고급 모드에서는 <strong>내 드라이버 → 설치 가이드</strong>를 여세요. 현재 드라이버를 적어 두세요. 에뮬레이터에서 게임의 그래픽 설정을 열고 **GPU 드라이버** 또는 **Driver manager** 메뉴에서 파일을 가져와 선택하세요. 게임을 다시 시작한 뒤 같은 장면을 비교해 보세요.
 
-<img src="../screenshots/guide/install.png" alt="에뮬레이터를 열기 전에 폴더와 파일 이름 확인" width="640">
+<img src="images/ko-install.png" alt="에뮬레이터를 열기 전에 폴더와 파일 이름 확인" width="710">
 
 결과가 더 나쁘면 게임을 종료하고 **시스템**, **기본값** 또는 이전에 잘 작동한 드라이버를 선택한 뒤 다시 실행하세요. Android 시스템 드라이버는 그대로 유지돼요.
 
-<img src="../screenshots/guide/switch-back.png" alt="마지막으로 작동했던 드라이버로 돌아가는 방법" width="640">
+<img src="images/ko-recover.png" alt="마지막으로 작동했던 드라이버로 돌아가는 방법" width="710">
 
 ## 개발자의 새 버전 확인하기
 
-**Advanced** 모드에서 안내를 마치거나 <strong>Skip</strong>을 누르세요. <strong>Drivers → Creators → Add own</strong>을 열고 설명이 나오면 <strong>Continue</strong>를 누르세요. GitHub 공개 저장소 주소나 `소유자/저장소`를 입력한 뒤 <strong>Add source</strong>를 선택하세요. <strong>Releases</strong>에서 드라이버 파일을 고르세요. GitHub에서 자동으로 만든 소스 코드 압축 파일은 건너뛰세요.
+<strong>고급</strong> 모드에서 안내를 마치거나 <strong>건너뛰기</strong>를 누르세요. <strong>드라이버 → 개발자 → 직접 추가</strong>를 열고 설명이 나오면 <strong>계속</strong>을 누르세요. GitHub 공개 저장소 주소나 `소유자/저장소`를 입력한 뒤 <strong>출처 추가</strong>를 선택하세요. <strong>Releases</strong>에서 드라이버 파일을 고르세요. GitHub에서 자동으로 만든 소스 코드 압축 파일은 건너뛰세요.
 
 **[문제 신고](https://github.com/chosen-man/driver-driver/issues/new)** · GPU, Android 버전, 에뮬레이터, 게임 이름과 드라이버 파일명을 알려 주세요. 인증 코드, 개인 정보와 개인 파일은 제외해 주세요.

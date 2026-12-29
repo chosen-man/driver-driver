@@ -30,22 +30,29 @@ class GitHubAuthStore(context: Context) {
             .putString(ivName, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
     }
 
-    fun finish(token:String, user:String) {
-        check(encrypt(token, KEY_TOKEN, KEY_IV).putString(KEY_USER,user)
-            .remove("pending").remove("pendingIv").commit()) { "Could not save GitHub login." }
+    fun finish(token: String, user: String) = synchronized(sessionLock) {
+        if (!encrypt(token, KEY_TOKEN, KEY_IV).putString(KEY_USER, user)
+                .remove("pending").remove("pendingIv").commit()) fail(msg(R.string.login_save_failed))
     }
 
-    fun rememberPending(pending: PendingLogin?) {
+    // Workers can finish old requests after the user signs in again. Never clear an unrelated session.
+    internal fun expireIfCurrent(rejected: String): Boolean = synchronized(sessionLock) {
+        if (token() != rejected) return@synchronized false
+        prefs.edit { remove(KEY_TOKEN); remove(KEY_IV); remove(KEY_USER) }
+        true
+    }
+
+    fun rememberPending(pending: PendingLogin?) = synchronized(sessionLock) {
         if(pending==null) prefs.edit().remove("pending").remove("pendingIv").apply()
         else encrypt(pending.encode(),"pending","pendingIv").apply()
     }
 
     fun hasPending() = prefs.contains("pending")
-    fun pending(): PendingLogin? = decrypt("pending","pendingIv")?.let {
+    fun pending(): PendingLogin? = synchronized(sessionLock) { decrypt("pending", "pendingIv") }?.let {
         runCatching { PendingLogin.decode(it) }.getOrNull()
     }
 
-    fun token() = decrypt(KEY_TOKEN,KEY_IV)
+    fun token() = synchronized(sessionLock) { decrypt(KEY_TOKEN, KEY_IV) }
     private fun decrypt(name:String, ivName:String): String? = try {
         val encrypted = prefs.getString(name, null) ?: return null
         val iv = prefs.getString(ivName, null) ?: return null
@@ -54,7 +61,7 @@ class GitHubAuthStore(context: Context) {
         String(cipher.doFinal(Base64.decode(encrypted, Base64.NO_WRAP)))
     } catch (_: Exception) { null }
 
-    fun clear() {
+    fun clear() = synchronized(sessionLock) {
         prefs.edit { clear() }
     }
 
@@ -72,6 +79,7 @@ class GitHubAuthStore(context: Context) {
     }
 
     companion object {
+        private val sessionLock = Any()
         private const val KEY_ALIAS = "driver_driver_github"
         private const val KEY_TOKEN = "token"
         private const val KEY_IV = "iv"
@@ -82,7 +90,7 @@ class GitHubAuthStore(context: Context) {
 
 class GitHubDeviceAuth(private val clientId: String) {
     fun begin(): GitHubDeviceCode {
-        check(clientId.isNotBlank()) { "GitHub sign-in needs the app's OAuth client ID." }
+        if (clientId.isBlank()) fail(msg(R.string.missing_client))
         val json = post("https://github.com/login/device/code", mapOf("client_id" to clientId))
         return GitHubDeviceCode(
             deviceCode = json.getString("device_code"),
@@ -102,13 +110,14 @@ class GitHubDeviceAuth(private val clientId: String) {
     fun loadUser(token: String): String {
         val connection = URL("https://api.github.com/user").openConnection() as HttpURLConnection
         return try {
+            connection.instanceFollowRedirects = false
             connection.connectTimeout=15000
             connection.readTimeout=30000
             connection.setRequestProperty("Authorization", "Bearer $token")
             connection.setRequestProperty("Accept", "application/vnd.github+json")
             connection.setRequestProperty("User-Agent", "DriverDriver-Android/0.9")
-            check(connection.responseCode in 200..299) { "GitHub did not accept the new session." }
-            JSONObject(connection.inputStream.bufferedReader().use { it.readText() }).getString("login")
+            if (connection.responseCode !in 200..299) fail(msg(R.string.session_rejected))
+            JSONObject(connection.inputStream.readApiText(64 * 1024)).getString("login")
         } finally { connection.disconnect() }
     }
 
@@ -120,14 +129,15 @@ class GitHubDeviceAuth(private val clientId: String) {
         return try {
             connection.requestMethod = "POST"
             connection.doOutput = true
+            connection.instanceFollowRedirects = false
             connection.connectTimeout = 15_000
             connection.readTimeout = 30_000
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
             connection.outputStream.use { it.write(body) }
             if(connection.responseCode in 500..599) throw java.io.IOException("GitHub temporarily unavailable")
-            check(connection.responseCode in 200..299) { "GitHub sign-in returned HTTP ${connection.responseCode}." }
-            JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+            if (connection.responseCode !in 200..299) fail(msg(R.string.login_http, connection.responseCode))
+            JSONObject(connection.inputStream.readApiText(64 * 1024))
         } finally { connection.disconnect() }
     }
 }

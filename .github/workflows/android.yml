@@ -12,4 +12,5 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
+      - run: sdkmanager "platforms;android-37.0"
       - run: bash gradlew testDebugUnitTest assembleDebug assembleRelease lintRelease --no-daemon

@@ -26,7 +26,7 @@ class SimpleAdviceTest {
         ))
         assertEquals(newer.assets.single(), choice.asset)
         assertEquals(newer, choice.release)
-        assertTrue(choice.reason.contains("740"))
+        assertEquals(msg(R.string.simple_exact, DeviceProfile("Adreno 740", 7)), choice.reason)
         assertEquals(family, SimpleAdvice.recommend(listOf(unified, family), DriverCatalog.curated, rp6)?.release)
     }
 
@@ -115,5 +115,51 @@ class SimpleAdviceTest {
         assertEquals(dedicated, SimpleAdvice.recommend(all, defaults, duo)?.release)
         assertEquals(family, SimpleAdvice.recommend(all, defaults.filterNot { it.repo == DriverCatalog.DUO }, duo)?.release)
         assertNull(SimpleAdvice.recommend(listOf(dedicated), defaults, rp6))
+    }
+
+    @Test fun transientCatalogFailureCanResumeOnlyAnExistingSelectedArchive() {
+        val source = release("Turnip-A740.zip")
+        val asset = source.assets.single().copy(sha256 = "b".repeat(64))
+        val cached = source.copy(assets = listOf(asset))
+        val saved = SavedDriver(asset, "StevenMXZ", "Turnip", "", documentUri = "content://test/1")
+        fun resume(
+            selected: String? = asset.archiveKey, entry: SavedDriver = saved,
+            health: FileCheck? = FileCheck.PRESENT, error: Problem = githubProblem(429),
+            device: DeviceProfile = rp6, row: DriverRelease = cached,
+            sources: List<DriverSource> = DriverCatalog.curated,
+        ) = SimpleAdvice.forWalkthrough(listOf(row), sources, device, listOf(entry), mapOf(steven to error),
+            selected, health)
+        assertEquals(asset, resume()?.asset)
+        assertEquals(asset, resume(error = githubProblem(403, reset = 1234567))?.asset)
+        assertEquals(asset, resume(error = java.io.IOException().catalogProblem())?.asset)
+        assertNull(resume(selected = null))
+        assertNull(resume(selected = "other"))
+        assertNull(resume(entry = saved.copy(documentUri = null)))
+        assertNull(resume(entry = saved.copy(asset = asset.copy(id = 65))))
+        assertNull(resume(entry = saved.copy(verdict = DriverVerdict.ISSUES)))
+        assertNull(resume(entry = saved.copy(removedByUser = true)))
+        assertNull(resume(entry = saved.copy(fromBackup = true)))
+        for (bad in listOf(null, FileCheck.NO_HASH, FileCheck.CHANGED, FileCheck.MISSING, FileCheck.UNREADABLE)) {
+            assertNull(resume(health = bad))
+        }
+        assertNull(resume(device = duo))
+        assertNull(resume(error = githubProblem(404)))
+        assertNull(resume(row = cached.copy(prerelease = true)))
+        assertNull(resume(row = cached.copy(assets = listOf(asset.copy(id = 2)))))
+        assertNull(resume(sources = emptyList()))
+        val oldFile = saved.copy(asset = asset.copy(sha256 = null))
+        assertNull(resume(selected = oldFile.asset.archiveKey, entry = oldFile, row = source))
+    }
+
+    @Test fun blockedCreatorCannotProvideANewDownloadOrDisplaceAFreshMatch() {
+        val blocked = release("Turnip-A740.zip")
+        val current = release("Turnip-Unified.zip", repo = "K11MCH1/AdrenoToolsDrivers")
+        val errors = mapOf(steven to githubProblem(429))
+        val all = listOf(blocked, current)
+        fun pick(key: String?) = SimpleAdvice.forWalkthrough(all, DriverCatalog.curated, rp6, emptyList(), errors,
+            key, FileCheck.PRESENT)
+        assertEquals(current, pick(null)?.release)
+        assertNull(pick(blocked.assets.single().archiveKey))
+        assertEquals(current, pick(current.assets.single().archiveKey)?.release)
     }
 }

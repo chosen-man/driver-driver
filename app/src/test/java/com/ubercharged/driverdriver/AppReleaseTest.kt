@@ -77,4 +77,13 @@ class AppReleaseTest {
         assertTrue(state.due(10, 100))
         assertFalse(state.copy(automatic = false).due(10, 0))
     }
+
+    @Test fun updateErrorsHaveStableCodesAndDiscardOldFreeText() {
+        assertNull(UpdateProblem.restore(null))
+        UpdateProblem.entries.forEach { assertEquals(it, UpdateProblem.restore(it.name)) }
+        assertEquals(UpdateProblem.UNAVAILABLE, UpdateProblem.restore("old error in another language"))
+        assertEquals(UpdateProblem.OFFLINE, updateProblem(java.net.SocketTimeoutException()))
+        assertEquals(UpdateProblem.LIMIT, updateProblem(ReleaseCheckFailure(UpdateProblem.LIMIT)))
+        assertEquals(UpdateProblem.UNAVAILABLE, updateProblem(org.json.JSONException("unexpected response")))
+    }
 }

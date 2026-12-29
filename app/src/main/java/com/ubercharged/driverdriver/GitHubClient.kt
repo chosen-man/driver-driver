@@ -12,17 +12,21 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 class GitHubClient(private val accessToken: String? = null, context: android.content.Context? = null) {
+    private val auth = context?.let { GitHubAuthStore(it.applicationContext) }
+    private val quota = GitHubQuota(context)
+    @Volatile var sessionExpired = false
+        private set
     private val cache = context?.applicationContext?.getSharedPreferences("catalog_cache", android.content.Context.MODE_PRIVATE)
     var depth = 1
     var allowStale = true
     private var cachedOnly = false
     var loadMetadata = true
-    data class Response(val body: String, val rateLimitRemaining: Int?)
+    private data class Response<T>(val data: T, val rateLimitRemaining: Int?)
     private data class SourceResult(
         val source: DriverSource,
         val releases: List<DriverRelease>,
         val rateLimitRemaining: Int?,
-        val failure: String?,
+        val failure: Problem?,
     )
 
     fun loadSavedCatalog(sources: List<DriverSource>): CatalogSnapshot {
@@ -73,57 +77,60 @@ class GitHubClient(private val accessToken: String? = null, context: android.con
     private fun loadSource(source: DriverSource): SourceResult {
         var remaining: Int? = null
         var hydrated = source
-        val staleResponses = mutableListOf<String>()
+        val staleResponses = mutableListOf<Problem>()
         val releases = mutableListOf<DriverRelease>()
-        var failure: String? = null
+        var failure: Problem? = null
         try {
-            val repoUrl="https://api.github.com/repos/${source.repo}"
-            val body=cache?.getString("body:$repoUrl",null)
-            val repoResponse = if (!loadMetadata) Response("{}", null)
-                else if(body!=null && System.currentTimeMillis()-cache.getLong("time:$repoUrl",0) in 0L until METADATA_TTL) Response(body,null)
-                else runCatching { get(repoUrl, staleResponses) }.getOrElse {
-                    if (cachedOnly) staleResponses += "Missing creator information"
-                    Response("{}",null)
+            val repoUrl = "https://api.github.com/repos/${source.repo}"
+            if (loadMetadata) {
+                try {
+                    val meta = get(repoUrl, staleResponses, reuseMetadata = true, parse = ::JSONObject)
+                    remaining = meta.rateLimitRemaining
+                    val repo = meta.data
+                    val owner = repo.optJSONObject("owner")?.optString("login")?.takeIf { it.isNotBlank() }
+                    hydrated = source.copy(
+                        displayName = if (source.custom) owner ?: source.displayName else source.displayName,
+                        description = repo.optString("description").takeUnless { repo.isNull("description") || it.isBlank() }
+                            ?: source.description,
+                        stars = repo.optInt("stargazers_count", source.stars),
+                    )
+                } catch (_: Exception) {
+                    // Profile data is cosmetic. A missing profile must never hide usable releases.
+                    if (cachedOnly) staleResponses += Problem(msg(R.string.needs_refresh))
                 }
-            remaining = repoResponse.rateLimitRemaining ?: remaining
-            val repoJson = JSONObject(repoResponse.body)
-            val actualName = repoJson.optJSONObject("owner")?.optString("login")
-                ?.ifBlank { source.displayName } ?: source.displayName
-            hydrated = source.copy(
-                displayName = if (source.custom) actualName else source.displayName,
-                description = repoJson.optString("description").ifBlank { source.description },
-                stars = repoJson.optInt("stargazers_count"),
-            )
+            }
 
-            val releaseResponse = get(
-                "https://api.github.com/repos/${source.repo}/releases?per_page=${6*depth}",
-                staleResponses,
-            )
+            val releaseResponse = get("$repoUrl/releases?per_page=${6 * depth}", staleResponses) {
+                parseReleases(hydrated, JSONArray(it))
+            }
             remaining = releaseResponse.rateLimitRemaining ?: remaining
-            releases += parseReleases(hydrated, JSONArray(releaseResponse.body))
+            releases += releaseResponse.data
             if (releases.none { !it.prerelease }) {
                 try {
-                    val stable=get("https://api.github.com/repos/${source.repo}/releases/latest",staleResponses)
-                    releases += parseReleases(hydrated, JSONArray().put(JSONObject(stable.body)))
+                    val stable = get("$repoUrl/releases/latest", staleResponses) {
+                        parseReleases(hydrated, JSONArray().put(JSONObject(it)))
+                    }
+                    remaining = stable.rateLimitRemaining ?: remaining
+                    releases += stable.data
                 } catch (e: Exception) {
-                    if (cachedOnly) staleResponses += "Stable release not cached"
-                    else if (e.message?.startsWith("Repository or release") != true) throw e
+                    if (cachedOnly) staleResponses += Problem(msg(R.string.needs_refresh))
+                    else if (e !is GitHubFailure || !e.noLatestRelease) throw e
                 }
             }
             if (staleResponses.isNotEmpty()) {
-                failure = "Showing saved releases: ${staleResponses.first()}"
+                failure = staleResponses.first()
             }
         } catch (error: Exception) {
-            failure = error.message ?: "Could not load releases"
+            failure = error.catalogProblem()
         }
         return SourceResult(hydrated, releases.distinctBy { it.tag }, remaining, failure)
     }
 
     fun release(repo:String, tag:String):DriverRelease {
         require(DriverCatalog.isValidRepo(repo) && tag.matches(Regex("[a-zA-Z0-9_.+-]{1,160}")))
-        val response = get("https://api.github.com/repos/$repo/releases/tags/$tag")
-        return parseReleases(DriverSource(repo,repo.substringBefore('/'),""),JSONArray().put(JSONObject(response.body))).singleOrNull()
-            ?: error("No driver archive in this release")
+        val response = get("https://api.github.com/repos/$repo/releases/tags/$tag", parse = ::JSONObject)
+        return parseReleases(DriverSource(repo,repo.substringBefore('/'),""),JSONArray().put(response.data)).singleOrNull()
+            ?: fail(msg(R.string.no_archive))
     }
 
     private fun assetApi(asset: DriverAsset): String {
@@ -134,16 +141,17 @@ class GitHubClient(private val accessToken: String? = null, context: android.con
     }
 
     fun resolve(asset: DriverAsset): DriverAsset {
-        val result = parseAssets(JSONArray().put(JSONObject(get(assetApi(asset)).body))).singleOrNull()
-        check(result != null && result.archiveKey == asset.archiveKey && result.name == asset.name) {
-            "Archive changed. Refresh and review this release."
-        }
+        val result = parseAssets(JSONArray().put(get(assetApi(asset), parse = ::JSONObject).data)).singleOrNull()
+        if (result == null || result.archiveKey != asset.archiveKey || result.name != asset.name)
+            fail(msg(R.string.archive_changed))
         return result
     }
 
-    fun openDownload(asset: DriverAsset): Pair<HttpURLConnection, BufferedInputStream> {
+    internal fun openDownload(asset: DriverAsset): java.io.InputStream {
         // Without a published checksum, request the immutable asset ID, never a reused tag URL.
-        val url = if (asset.sha256 == null) assetApi(asset) else asset.downloadUrl
+        val byId = asset.sha256 == null
+        if (byId) quota.until(false)?.let { throw GitHubFailure(429, asset = true, reset = it) }
+        val url = if (byId) assetApi(asset) else asset.downloadUrl
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             instanceFollowRedirects = true
@@ -154,9 +162,13 @@ class GitHubClient(private val accessToken: String? = null, context: android.con
         }
         try {
             val code = connection.responseCode
-            check(code != 404) { "Original file unavailable. Refresh Drivers to review the latest release." }
-            check(code == 200) { "Download failed with HTTP $code" }
-            return connection to BufferedInputStream(connection.inputStream)
+            val reset = if (byId) quota.observe(connection, code, signed = false) else null
+            if (code != 200) throw GitHubFailure(code, asset = true, reset = reset)
+            return object : BufferedInputStream(connection.inputStream) {
+                override fun close() {
+                    try { super.close() } finally { connection.disconnect() }
+                }
+            }
         } catch (failure: Exception) {
             connection.disconnect()
             throw failure
@@ -165,7 +177,7 @@ class GitHubClient(private val accessToken: String? = null, context: android.con
 
     private fun parseReleases(source: DriverSource, json: JSONArray): List<DriverRelease> = buildList {
         for (index in 0 until json.length()) {
-            val item = json.getJSONObject(index)
+            val item = json.optJSONObject(index) ?: continue
             if (item.optBoolean("draft")) continue
             val assets = parseAssets(item.optJSONArray("assets") ?: JSONArray())
             if (assets.isEmpty()) continue
@@ -187,7 +199,7 @@ class GitHubClient(private val accessToken: String? = null, context: android.con
 
     private fun parseAssets(json: JSONArray): List<DriverAsset> = buildList {
         for (index in 0 until json.length()) {
-            val asset = json.getJSONObject(index)
+            val asset = json.optJSONObject(index) ?: continue
             val name = asset.optString("name")
             if (!DriverCatalog.isDriverAsset(name) || asset.optLong("size") <= 0 || asset.optLong("id") <= 0 ||
                 asset.optString("state") != "uploaded" || !asset.optString("browser_download_url").startsWith("https://github.com/")) continue
@@ -205,16 +217,45 @@ class GitHubClient(private val accessToken: String? = null, context: android.con
         }
     }
 
-    private fun get(url: String, staleResponses: MutableList<String> = mutableListOf()): Response {
+    private fun <T> get(
+        url: String,
+        staleResponses: MutableList<Problem> = mutableListOf(),
+        token: String? = accessToken?.takeUnless { sessionExpired || it.isBlank() },
+        reuseMetadata: Boolean = false,
+        parse: (String) -> T,
+    ): Response<T> {
         val store = cache?.takeIf { cacheable(url) }
-        if (cachedOnly) {
-            val saved = store?.getString("body:$url", null) ?: error("Not cached")
-            // A recent successful check can belong to a different set of creators.
-            // Still render older rows immediately, but fetch fresh data before settling.
-            if (!isRecent(store.getLong("time:$url", 0), System.currentTimeMillis())) {
-                staleResponses += "Refresh needed"
+        fun discard() {
+            store?.edit { remove("body:$url"); remove("etag:$url"); remove("time:$url") }
+        }
+        fun saved(): T? {
+            val body = store?.getString("body:$url", null) ?: return null
+            return try {
+                parse(body)
+            } catch (_: Exception) {
+                discard()
+                null
             }
-            return Response(saved, null)
+        }
+        if (cachedOnly || reuseMetadata) {
+            val age = System.currentTimeMillis() - (store?.getLong("time:$url", 0) ?: 0)
+            if (cachedOnly) {
+                val value = saved() ?: error("Not cached")
+                // A recent successful check can belong to a different set of creators.
+                val ttl = if (reuseMetadata) METADATA_TTL else STARTUP_TTL
+                if (age !in 0L until ttl) staleResponses += Problem(msg(R.string.needs_refresh))
+                return Response(value, null)
+            }
+            if (age in 0L until METADATA_TTL) saved()?.let { return Response(it, null) }
+        }
+        fun fallback(error: Exception): Response<T> {
+            if (!allowStale) throw error
+            val cached = saved() ?: throw error
+            staleResponses += error.catalogProblem()
+            return Response(cached, null)
+        }
+        quota.until(token != null)?.let {
+            return fallback(GitHubFailure(429, asset = "/releases/assets/" in url, reset = it))
         }
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
@@ -224,42 +265,41 @@ class GitHubClient(private val accessToken: String? = null, context: android.con
             setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
             setRequestProperty("User-Agent", USER_AGENT)
             store?.getString("etag:$url", null)?.let { setRequestProperty("If-None-Match", it) }
-            accessToken?.takeIf { it.isNotBlank() }?.let { setRequestProperty("Authorization", "Bearer $it") }
+            token?.let { setRequestProperty("Authorization", "Bearer $it") }
         }
         return try {
             val code = connection.responseCode
-            if (code == 304) {
-                val saved = store?.getString("body:$url", null) ?: error("Saved response missing; refresh again")
-                store.edit { putLong("time:$url", System.currentTimeMillis()) }
-                return Response(saved, connection.getHeaderField("X-RateLimit-Remaining")?.toIntOrNull())
+            val reset = quota.observe(connection, code, token != null)
+            if (retryAsGuest(code, token != null)) {
+                sessionExpired = true
+                auth?.expireIfCurrent(requireNotNull(token))
+                connection.disconnect()
+                return get(url, staleResponses, token = null, parse = parse)
             }
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-            if (code !in 200..299) error(when (code) {
-                401 -> "GitHub sign-in expired. Sign out and sign in again."
-                403, 429 -> "GitHub limit or access restriction. Try signing in." +
-                    (connection.getHeaderField("X-RateLimit-Reset")?.toLongOrNull()?.let {
-                        " Quota resets at " + java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(it*1000))
-                    } ?: "")
-                404 -> if ("/releases/assets/" in url) "Original file unavailable. Refresh Drivers to review the latest release."
-                    else "Repository or release not found. Check the source address."
-                else -> "GitHub returned HTTP $code"
-            })
+            if (code == 304) {
+                val cached = saved() ?: fail(msg(R.string.needs_refresh))
+                store?.edit { putLong("time:$url", System.currentTimeMillis()) }
+                return Response(cached, connection.getHeaderField("X-RateLimit-Remaining")?.toIntOrNull())
+            }
+            if (code !in 200..299) {
+                throw GitHubFailure(code, asset = "/releases/assets/" in url, reset = reset)
+            }
+            val body = connection.inputStream.readApiText(if (store == null) 6 * 1024 * 1024 else 2 * 1024 * 1024)
+            val parsed = parse(body)
             // Keep the normal six-release feed for offline launches. History pages
             // overlap one another and can be many megabytes in a preferences file.
-            if (store != null) {
+            if (body.length > 1024 * 1024) {
+                discard()
+            } else if (store != null) {
                 store.edit {
                     putString("body:$url", body)
                     putLong("time:$url", System.currentTimeMillis())
                     putString("etag:$url", connection.getHeaderField("ETag"))
                 }
             }
-            Response(body, connection.getHeaderField("X-RateLimit-Remaining")?.toIntOrNull())
+            Response(parsed, connection.getHeaderField("X-RateLimit-Remaining")?.toIntOrNull())
         } catch (error: Exception) {
-            if (!allowStale) throw error
-            val saved = store?.getString("body:$url", null) ?: throw error
-            staleResponses += error.message ?: "Network unavailable"
-            Response(saved, null)
+            fallback(error)
         } finally {
             connection.disconnect()
         }
@@ -277,10 +317,10 @@ class GitHubClient(private val accessToken: String? = null, context: android.con
                 key.substringAfter(':').startsWith("https://api.github.com/repos/") &&
                 key.substringAfterLast("/releases?per_page=", "").toIntOrNull()?.let { it > 6 } == true
 
-        internal fun cacheable(url: String) = !url.contains("/releases?per_page=") ||
-            url.endsWith("/releases?per_page=6")
+        internal fun cacheable(url: String) = !url.contains("/releases/assets/") && !url.contains("/releases/tags/") &&
+            (!url.contains("/releases?per_page=") || url.endsWith("/releases?per_page=6"))
 
-        private const val USER_AGENT = "DriverDriver-Android/0.9"
+        private const val USER_AGENT = "DriverDriver-Android/" + BuildConfig.VERSION_NAME
         private const val MAX_PARALLEL_SOURCES = 4
     }
 }

@@ -39,7 +39,7 @@ class AppUpdates(private val app: DriverDriverApp) {
         available = AppRelease.parse(prefs.getString("latest", null))?.takeIf { it.newerThan(BuildConfig.VERSION_NAME) },
         checkedAt = prefs.getLong("checked", 0),
         dismissed = prefs.getString("dismissed", null),
-        error = prefs.getString("error", null),
+        error = UpdateProblem.restore(prefs.getString("error", null)),
     ))
     val state = current.asStateFlow()
 
@@ -84,7 +84,7 @@ class AppUpdates(private val app: DriverDriverApp) {
         }
         current.value = before.copy(checking = true)
         try {
-            val release = withContext(Dispatchers.IO) { AppRelease.latest() }
+            val release = withContext(Dispatchers.IO) { AppRelease.latest(app) }
             if (!manual && !state.value.automatic) return@withContext
             val now = System.currentTimeMillis()
             prefs.edit {
@@ -102,11 +102,10 @@ class AppUpdates(private val app: DriverDriverApp) {
             throw cancelled
         } catch (failure: Exception) {
             // Retain the last known release and successful check when offline.
-            val message = if (failure is IllegalStateException) failure.message
-                else "Couldn’t reach GitHub. Check your connection and try again."
+            val message = updateProblem(failure)
             prefs.edit {
                 putLong("attempt", System.currentTimeMillis())
-                putString("error", message)
+                putString("error", message.name)
             }
             current.value = state.value.copy(error = message)
         } finally {
@@ -116,8 +115,9 @@ class AppUpdates(private val app: DriverDriverApp) {
     }
 
     private fun updateAlert() {
+        val localized = app.forAppLanguage()
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, "Driver Driver app updates", NotificationManager.IMPORTANCE_DEFAULT)
+            NotificationChannel(CHANNEL, localized.getString(R.string.app_alert_channel), NotificationManager.IMPORTANCE_DEFAULT)
         )
         current.value = state.value.copy(notificationsAllowed = manager.channelEnabled(CHANNEL))
         val release = state.value.banner
@@ -130,8 +130,8 @@ class AppUpdates(private val app: DriverDriverApp) {
             Intent(Intent.ACTION_VIEW, release.page.toUri()), PendingIntent.FLAG_IMMUTABLE)
         val alert = Notification.Builder(app, CHANNEL)
             .setSmallIcon(R.drawable.driver_mark)
-            .setContentTitle("Driver Driver ${release.version} is available")
-            .setContentText("See what’s new and download the APK on GitHub.")
+            .setContentTitle(localized.getString(R.string.update_available, release.version))
+            .setContentText(localized.getString(R.string.apk_alert_body))
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()

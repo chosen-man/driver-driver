@@ -2,11 +2,11 @@
 
 [English](en.md) · [Español](es.md) · [Português (Brasil)](pt-BR.md) · [Français](fr.md) · [Deutsch](de.md) · [Italiano](it.md) · **日本語** · [简体中文](zh-Hans.md) · [한국어](ko.md) · [Bahasa Indonesia](id.md) · [Русский](ru.md)
 
-エミュレーターで使える GPU ドライバーを探し、GitHub で開発者の更新を追いながら、ゲームごとに動作したバージョンを記録できます。
+エミュレーターで使える GPU ドライバーを探し、GitHub で開発者の更新を追いながら、ゲームごとに動作したバージョンを記録できます。対応するエミュレーターがあれば、スマートフォン、タブレット、携帯ゲーム機、Android TV で使えます。
 
-**[最新の APK をダウンロード](https://github.com/chosen-man/driver-driver/releases/latest)** · [GitHub](../../README.md) · [v0.9.3](https://github.com/chosen-man/driver-driver/releases/tag/v0.9.3)
+**[最新の APK をダウンロード](https://github.com/chosen-man/driver-driver/releases/latest)** · [GitHub](../../README.md) · [v0.9.4](https://github.com/chosen-man/driver-driver/releases/tag/v0.9.4)
 
-> バージョン 0.9.3 のメニューは英語です。APK で Driver Driver をインストールし、エミュレーターでは ZIP または ADPKG を選びます。
+> APK で Driver Driver をインストールし、エミュレーターでは ZIP または ADPKG を選びます。
 
 ## ドライバーを変える必要はありますか？
 
@@ -15,27 +15,27 @@
 ## ゲームを 1 本選んで試す
 
 1. GitHub の **Assets** から **.apk** をインストールします。アプリには Android 8 以上が必要です。ドライバーによっては、さらに新しい Android が必要です。root 権限や GitHub アカウントは不要です。
-2. 初めてなら **Simple**、複数のバージョンを比較したい場合は **Advanced** を選びます。実際にアプリを操作しながら進めるガイドは、**Skip** でいつでも終了できます。
+2. 地球のアイコンから言語を選びます。初めての方は<strong>シンプル</strong>、複数のバージョンを比較したい方や開発者をフォローしたい方は<strong>詳細</strong>を選んでください。言語は後から <strong>設定 → 外観 → 言語</strong> で変更できます。
 
-<img src="../screenshots/guide/modes.png" alt="Simple と Advanced の選択画面" width="640">
+<img src="images/ja-mode.png" alt="スマートフォンのモード選択画面" width="210">
 
-3. **Choose a folder** をタップします。Android のファイル選択画面で「ドキュメント」に **Drivers** フォルダーを作成して開き、「このフォルダを使用」→「許可」の順にタップします。
+3. エミュレーターから開けるフォルダーを選びます。Android 10 以降で <strong>ダウンロード → Driver Driver</strong> を選ぶと、開発者別に保存されます。フォルダー選択画面が使える場合は「ドキュメント」にフォルダーを作っても構いません。
 4. GPU の型番と開発者の説明を確認します。対応が不明ならシステムドライバーを使いましょう。対応を確認できたら、ZIP または ADPKG を 1 つダウンロードし、解凍せずに保存します。
 
-<img src="../screenshots/guide/simple-start.png" alt="ドライバーの保存先を選ぶ画面" width="640">
+<img src="images/ja-home.png" alt="携帯ゲーム機で GPU に合わせて絞り込んだ一覧" width="710">
 
 ## ドライバーを試し、必要なら元に戻す
 
-ダウンロード後に **Show install steps** をタップします。上級モードでは **My drivers → Install guide** を開きます。 現在のドライバーを控えます。エミュレーターでゲームのグラフィック設定を開き、**GPU ドライバー** または **Driver manager** からファイルを読み込んで選択します。ゲームを再起動し、同じ場面で比べてください。
+ダウンロード後に <strong>インストール手順を表示</strong> をタップします。詳細モードでは <strong>マイドライバー → 導入ガイド</strong> を開きます。 現在のドライバーを控えます。エミュレーターでゲームのグラフィック設定を開き、**GPU ドライバー** または **Driver manager** からファイルを読み込んで選択します。ゲームを再起動し、同じ場面で比べてください。
 
-<img src="../screenshots/guide/install.png" alt="エミュレーターを開く前に保存先とファイル名を確認" width="640">
+<img src="images/ja-install.png" alt="エミュレーターを開く前に保存先とファイル名を確認" width="710">
 
 調子が悪くなったらゲームを閉じ、**システム**、**デフォルト** または以前のドライバーに戻して起動し直します。Android のシステムドライバーは変更されません。
 
-<img src="../screenshots/guide/switch-back.png" alt="前に動作していたドライバーに戻す手順" width="640">
+<img src="images/ja-recover.png" alt="前に動作していたドライバーに戻す手順" width="710">
 
 ## 開発者の更新をチェックする
 
-**Advanced** でガイドを最後まで進めるか、**Skip** をタップします。**Drivers → Creators → Add own** を開き、説明が表示されたら **Continue** を選びます。GitHub の公開リポジトリの URL または `所有者名/リポジトリ名` を入力し、**Add source** をタップします。**Releases** でドライバー本体を探し、GitHub が自動生成したソースコードのアーカイブは選ばないでください。
+<strong>詳細</strong> でガイドを最後まで進めるか、<strong>スキップ</strong> をタップします。<strong>ドライバー → 開発者 → 自分で追加</strong> を開き、説明が表示されたら <strong>続ける</strong> を選びます。GitHub の公開リポジトリの URL または `所有者名/リポジトリ名` を入力し、<strong>配布元を追加</strong> をタップします。**Releases** でドライバー本体を探し、GitHub が自動生成したソースコードのアーカイブは選ばないでください。
 
 **[問題を報告する](https://github.com/chosen-man/driver-driver/issues/new)** · GPU、Android のバージョン、エミュレーター、ゲーム名、ファイル名をお知らせください。認証コード、個人情報、非公開のファイルは含めないでください。

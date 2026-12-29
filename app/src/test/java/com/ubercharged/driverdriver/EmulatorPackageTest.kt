@@ -29,4 +29,10 @@ class EmulatorPackageTest {
         assertNotNull(emulatorPackageIssue(archive("meta.json", "other.so").inputStream(), 36))
         assertNotNull(emulatorPackageIssue("not a zip".byteInputStream(), 36))
     }
+
+    @Test fun aStandaloneLibraryIsIdentifiedSeparatelyFromDamagedPackages() {
+        assertEquals(R.string.raw_import, emulatorPackageIssue(archive("libvulkan_freedreno.so").inputStream(), 35))
+        assertEquals(R.string.invalid_package, emulatorPackageIssue(archive("meta.json", "other.so").inputStream(), 35))
+        assertEquals(R.string.invalid_package, emulatorPackageIssue(archive("sources.txt").inputStream(), 35))
+    }
 }

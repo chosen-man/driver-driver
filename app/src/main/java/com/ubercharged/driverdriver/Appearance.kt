@@ -1,5 +1,6 @@
 package com.ubercharged.driverdriver
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -27,11 +28,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 
-internal enum class SettingsPage(val title: String, val icon: ImageVector) {
-    LOOK("Appearance", Icons.Outlined.Palette),
-    UPDATES("App updates", Icons.Outlined.SystemUpdate),
-    FILES("Downloads", Icons.Outlined.FileDownload),
-    SOURCES("Creators", Icons.Outlined.Group)
+internal enum class SettingsPage(@androidx.annotation.StringRes val title: Int, val icon: ImageVector) {
+    LOOK(R.string.appearance, Icons.Outlined.Palette),
+    UPDATES(R.string.app_updates, Icons.Outlined.SystemUpdate),
+    FILES(R.string.downloads, Icons.Outlined.FileDownload),
+    SOURCES(R.string.creators, Icons.Outlined.Group)
 }
 
 @Composable
@@ -41,25 +42,36 @@ internal fun SettingsPages(
 ) {
     var page by rememberSaveable { mutableStateOf(SettingsPage.LOOK) }
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.Center) {
-        val twoPanes = maxWidth >= 660.dp && maxHeight >= 310.dp
+        // A long translation should wrap at word boundaries, including with larger accessibility text.
+        val density = LocalDensity.current
+        val measure = androidx.compose.ui.text.rememberTextMeasurer()
+        val labels = SettingsPage.entries.map { stringResource(it.title) }
+        val style = type.labelLarge
+        val wordWidth = remember(labels, measure, style) {
+            labels.flatMap { it.split(' ') }.maxOf { measure.measure(it, style, softWrap = false).size.width }
+        }
+        val required = with(density) { wordWidth.toDp() } + 75.dp
+        val railWidth = maxOf(196.dp, required)
+        val twoPanes = maxWidth >= 660.dp && maxHeight >= 310.dp && railWidth < minOf(330.dp, maxWidth * .39f)
         val short = maxHeight < 500.dp
         val padding = if (short) 8.dp else 14.dp
-        val width = (maxWidth - padding * 2).coerceIn(0.dp, if (twoPanes) 850.dp else 550.dp)
+        val width = (maxWidth - padding * 2).coerceIn(0.dp, if (twoPanes) 850.dp + (railWidth - 196.dp) else 550.dp)
         val height = (maxHeight - padding * 2).coerceIn(0.dp, if (twoPanes) 700.dp else 635.dp)
         Column(Modifier.size(width, height).clip(MaterialTheme.shapes.extraLarge).background(Panel)) {
             Row(Modifier.fillMaxWidth().heightIn(min = if (short) 52.dp else 64.dp)
                 .padding(start = 20.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Settings", Modifier.weight(1f), style = type.headlineSmall, color = OnSurface)
-                TextButton(onClick = close) { Text("Done") }
+                Text(stringResource(R.string.settings), Modifier.weight(1f), style = type.headlineSmall, color = OnSurface)
+                TextButton(onClick = close, modifier = Modifier.focusOutline()) { Text(stringResource(R.string.done)) }
             }
             HorizontalDivider(color = Line)
             if (!twoPanes) {
-                if (short) {
+                if (short || width < required * 2) {
                     @OptIn(ExperimentalMaterial3Api::class)
                     PrimaryScrollableTabRow(page.ordinal, edgePadding = 10.dp, containerColor = Panel, contentColor = Accent,
                         divider = { HorizontalDivider(color = Line) }) {
                         SettingsPage.entries.forEach { option ->
-                            Tab(page == option, { page = option }, text = { Text(option.title, style = type.labelLarge) },
+                            Tab(page == option, { page = option }, modifier = Modifier.focusOutline(),
+                                text = { Text(stringResource(option.title), style = type.labelLarge) },
                                 selectedContentColor = Accent, unselectedContentColor = Muted)
                         }
                     }
@@ -78,7 +90,7 @@ internal fun SettingsPages(
             }
             Row(Modifier.weight(1f)) {
                 if (twoPanes) {
-                    Column(Modifier.fillMaxHeight().width(196.dp).background(Ink).verticalScroll(rememberScrollState())
+                    Column(Modifier.fillMaxHeight().width(railWidth).background(Ink).verticalScroll(rememberScrollState())
                         .selectableGroup().padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         SettingsPage.entries.forEach { option ->
                             PageLink(option, option == page, Modifier.fillMaxWidth()) { page = option }
@@ -97,13 +109,13 @@ internal fun SettingsPages(
 
 @Composable
 private fun PageLink(option: SettingsPage, selected: Boolean, modifier: Modifier, select: () -> Unit) {
-    Row(modifier.clip(MaterialTheme.shapes.small)
+    Row(modifier.focusOutline().clip(MaterialTheme.shapes.small)
         .background(if (selected) AccentDim else Color.Transparent)
         .selectable(selected, role = Role.Tab, onClick = select)
         .heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
         Icon(option.icon, null, Modifier.size(20.dp), tint = if (selected) Accent else Muted)
-        Text(option.title, style = type.labelLarge, color = if (selected) Accent else OnSurface)
+        Text(stringResource(option.title), style = type.labelLarge, color = if (selected) Accent else OnSurface)
     }
 }
 
@@ -116,8 +128,8 @@ internal fun AppearanceOptions(
     val systemDark = isSystemInDarkTheme()
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Display", Modifier.weight(1f), style = type.titleMedium, color = OnSurface)
-            Text(if (field) "Rambo Mode" else if (mode == ThemeMode.AUTO) "Follows device" else mode.label,
+            Text(stringResource(R.string.display), Modifier.weight(1f), style = type.titleMedium, color = OnSurface)
+            Text(if (field) stringResource(R.string.rambo_mode) else if (mode == ThemeMode.AUTO) stringResource(R.string.follows_device) else stringResource(mode.label),
                 style = type.bodySmall, color = Muted)
         }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -152,7 +164,7 @@ internal fun AppearanceOptions(
                                     if (selected) Icon(Icons.Outlined.CheckCircle, null, Modifier.align(Alignment.TopEnd).size(17.dp),
                                         tint = sample.primary)
                                 }
-                                Text(option.label, Modifier.padding(top = 6.dp), style = type.labelMedium, color = if (selected) Accent else Muted)
+                                Text(stringResource(option.label), Modifier.padding(top = 6.dp), style = type.labelMedium, color = if (selected) Accent else Muted)
                             }
                         }
                     }
@@ -160,16 +172,16 @@ internal fun AppearanceOptions(
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Theme", Modifier.weight(1f), style = type.titleMedium, color = OnSurface)
-            Text(if (field) "Rambo Mode" else console.label, color = Accent, style = type.labelLarge)
+            Text(stringResource(R.string.theme), Modifier.weight(1f), style = type.titleMedium, color = OnSurface)
+            Text(if (field) stringResource(R.string.rambo_mode) else console.label, color = Accent, style = type.labelLarge)
         }
         ConsoleChoices(if (field) null else console) { style ->
             if (field) setField(false)
             setConsole(style)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Classic accent", Modifier.weight(1f), style = type.titleMedium, color = OnSurface)
-            if (console == ConsoleTheme.CLASSIC && !field) Text(accent.label, color = Accent, style = type.labelLarge)
+            Text(stringResource(R.string.classic_accent), Modifier.weight(1f), style = type.titleMedium, color = OnSurface)
+            if (console == ConsoleTheme.CLASSIC && !field) Text(stringResource(accent.label), color = Accent, style = type.labelLarge)
         }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val columns = if (maxWidth < 288.dp) 3 else 6
@@ -178,13 +190,14 @@ internal fun AppearanceOptions(
                     Row(Modifier.widthIn(max = 346.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         colors.forEach { choice ->
                             val selected = choice == accent && !field && console == ConsoleTheme.CLASSIC
+                            val colorName = stringResource(choice.label)
                             val fill = Color(if (mode.isDark(systemDark)) choice.argb else choice.lightArgb)
                             Box(Modifier.size(48.dp).clip(CircleShape)
                                 .selectable(selected, role = Role.RadioButton, onClick = {
                                     if (field) setField(false)
                                     if (console != ConsoleTheme.CLASSIC) setConsole(ConsoleTheme.CLASSIC)
                                     setAccent(choice)
-                                }).semantics { contentDescription = choice.label }, contentAlignment = Alignment.Center) {
+                                }).semantics { contentDescription = colorName }, contentAlignment = Alignment.Center) {
                                 Box(Modifier.size(40.dp).then(if (selected) Modifier.border(2.dp, fill, CircleShape) else Modifier)
                                     .padding(5.dp).background(fill, CircleShape), contentAlignment = Alignment.Center) {
                                     if (selected) Icon(Icons.Outlined.Check, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onPrimary)
@@ -196,15 +209,15 @@ internal fun AppearanceOptions(
             }
         }
         HorizontalDivider(color = Line)
-        CheckRow("Rambo Mode", "“They drew first blood, not me.”", field, setField)
+        CheckRow(stringResource(R.string.rambo_mode), stringResource(R.string.rambo_quote), field, setField)
         var license by rememberSaveable { mutableStateOf(false) }
-        TextButton(onClick = { license = true }) { Text("Font license", style = type.labelMedium, color = Muted) }
+        TextButton(onClick = { license = true }) { Text(stringResource(R.string.font_license), style = type.labelMedium, color = Muted) }
         if (license) {
             val resources = LocalResources.current
             val terms = remember(resources) { resources.openRawResource(R.raw.space_grotesk_license).bufferedReader().use { it.readText() } }
             AlertDialog(onDismissRequest = { license = false }, title = { Text("Space Grotesk") },
                 text = { Text(terms, Modifier.verticalScroll(rememberScrollState())) },
-                confirmButton = { TextButton(onClick = { license = false }) { Text("Done") } })
+                confirmButton = { TextButton(onClick = { license = false }) { Text(stringResource(R.string.done)) } })
         }
     }
 }

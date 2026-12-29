@@ -103,4 +103,25 @@ class DriverUpdateTest {
         assertEquals("", report.performance)
         assertEquals("driver.zip", report.driver)
     }
+
+    @Test fun interruptedReadNeverWritesAnotherBufferAfterCancellation() {
+        val output = ByteArrayOutputStream()
+        var stopped = false
+        val input = object : ByteArrayInputStream(byteArrayOf(1, 2, 3, 4)) {
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                stopped = true
+                return super.read(b, off, len)
+            }
+        }
+        assertThrows(InterruptedIOException::class.java) {
+            DownloadTransfer.copy(input, output, 4, { stopped }, {})
+        }
+        assertEquals(0, output.size())
+    }
+
+    @Test fun aDownloadCannotSucceedWithoutAValidFileSize() {
+        assertThrows(IllegalArgumentException::class.java) {
+            DownloadTransfer.copy(ByteArrayInputStream(byteArrayOf()), ByteArrayOutputStream(), 0, { false }, {})
+        }
+    }
 }

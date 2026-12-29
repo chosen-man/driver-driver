@@ -26,14 +26,33 @@ class AppPreferences(context: Context) {
         putStringSet("completed_tours", completedTours + mode.name)
         remove("tour_step:$mode")
         remove("tour_key:$mode")
+        remove("tour_skips:$mode")
+        remove("tour_review:$mode")
+        remove("tour_verdict:$mode")
     }
 
     fun tourStep(mode: AppMode) = prefs.getString("tour_step:$mode", null)
     fun tourKey(mode: AppMode) = prefs.getString("tour_key:$mode", null)
 
-    fun saveTour(mode: AppMode, step: String, key: String?) = prefs.edit {
+    internal fun tourSkips(mode: AppMode): List<String> =
+        prefs.getString("tour_skips:$mode", null).orEmpty().lines().filter(String::isNotBlank)
+
+    internal fun tourReview(mode: AppMode): SimpleReview? =
+        SimpleReview.entries.find { it.name == prefs.getString("tour_review:$mode", null) }
+
+    internal fun tourVerdict(mode: AppMode): DriverVerdict =
+        DriverVerdict.entries.find { it.name == prefs.getString("tour_verdict:$mode", null) } ?: DriverVerdict.UNTESTED
+
+    internal fun saveTour(
+        mode: AppMode, step: String, key: String?, skipped: List<String> = emptyList(),
+        review: SimpleReview? = null, verdict: DriverVerdict = DriverVerdict.UNTESTED,
+    ) = prefs.edit {
         putString("tour_step:$mode", step)
         putString("tour_key:$mode", key)
+        // Release URLs have no line breaks. Preserve order for Previous driver.
+        putString("tour_skips:$mode", skipped.joinToString("\n"))
+        putString("tour_review:$mode", review?.name)
+        putString("tour_verdict:$mode", verdict.name)
     }
 
     var requestedNotifications: Boolean
@@ -135,7 +154,13 @@ class AppPreferences(context: Context) {
         if (destinationUri == folder) downloadMarkers = downloadMarkers - asset.archiveKey - asset.downloadUrl
     }
 
-    fun rule(repo:String) = prefs.getString("rule:$repo",if(DriverCatalog.extra.any { it.repo==repo }) "Notify" else "Download") ?: "Download"
+    fun rule(repo: String): String {
+        val saved = prefs.getString("rule:$repo", null)
+        if (saved == "Off") return saved
+        if (DriverCatalog.isManual(repo)) return "Notify"
+        if (saved == null && DriverCatalog.starter.any { it.repo == repo }) return "Download"
+        return saved?.takeIf { it in setOf("Download", "Balanced", "Performance") } ?: "Notify"
+    }
     fun rule(repo:String,value:String) = prefs.edit { putString("rule:$repo",value) }
     fun unmetered(repo:String) = prefs.getBoolean("unmetered:$repo",false)
     fun unmetered(repo:String,value:Boolean) = prefs.edit { putBoolean("unmetered:$repo",value) }
@@ -150,8 +175,9 @@ class AppPreferences(context: Context) {
     fun configureCreators(profile: DeviceProfile) {
         normalizeCreators()
         if (prefs.contains(KEY_SEEN_CURATED_REPOS)) return
-        if (!prefs.contains(KEY_ENABLED_REPOS) && profile.label=="Adreno 722") {
-            enabledRepos = DriverCatalog.recommended(profile).map { it.repo }.toSet()
+        // Persist the new-install defaults so catalog changes cannot silently alter the selection.
+        if (!prefs.contains(KEY_ENABLED_REPOS)) {
+            enabledRepos = DriverCatalog.initialRepos(profile)
         }
         prefs.edit { putStringSet(KEY_SEEN_CURATED_REPOS, DriverCatalog.curated.map { it.repo }.toSet()) }
     }

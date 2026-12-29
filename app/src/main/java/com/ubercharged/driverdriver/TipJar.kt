@@ -1,9 +1,6 @@
 package com.ubercharged.driverdriver
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.os.Build
-import android.widget.Toast
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -63,18 +60,18 @@ internal fun TipJar(onDismiss: () -> Unit) {
                     end = 6.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (page == SupportPage.THANKS) CoffeeMark()
                     else IconButton(onClick = back) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back to thank-you note")
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back_thanks))
                     }
                     val title = when (page) {
-                        SupportPage.THANKS -> "Thanks for using Driver Driver"
-                        SupportPage.TIP_QR -> "Tip via ${checkout?.provider.orEmpty()}"
+                        SupportPage.THANKS -> stringResource(R.string.thanks_driver)
+                        SupportPage.TIP_QR -> stringResource(R.string.tip_provider, checkout?.provider.orEmpty())
                         SupportPage.PROFILE -> "Chosen Man Studio"
                     }
                     Text(title, Modifier.weight(1f).padding(horizontal = 8.dp).semantics { heading() },
                         style = if (compact) type.titleLarge else type.headlineSmall,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        maxLines = 3, overflow = TextOverflow.Ellipsis)
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Outlined.Close, "Close", tint = Muted)
+                        Icon(Icons.Outlined.Close, stringResource(R.string.close), tint = Muted)
                     }
                 }
                 key(page) {
@@ -96,27 +93,26 @@ internal fun TipJar(onDismiss: () -> Unit) {
 @Composable
 private fun TipNote(checkout: SupportLink?, profile: () -> Unit, onTip: () -> Unit) {
     val context = LocalContext.current
-    Text("I built this to spend less time hunting down drivers on GitHub and more time playing. " +
-        "It’s been great seeing other people get some use out of it too. I really appreciate all the feedback.",
+    Text(stringResource(R.string.tip_intro),
         style = type.bodyLarge)
     Spacer(Modifier.height(16.dp))
     Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(AccentDim)
-        .clickable(role = Role.Button, onClickLabel = "View business card", onClick = profile)
+        .clickable(role = Role.Button, onClickLabel = stringResource(R.string.view_card), onClick = profile)
         .padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(DEVELOPER_NAME, style = type.titleMedium)
             Text("Chosen Man Studio", style = type.bodySmall, color = Muted)
         }
-        Icon(Icons.Outlined.Badge, "LinkedIn business card", tint = Accent, modifier = Modifier.size(22.dp))
+        Icon(Icons.Outlined.Badge, stringResource(R.string.linkedin_card), tint = Accent, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(4.dp))
         Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = Accent)
     }
     Spacer(Modifier.height(12.dp))
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-        ToolButton("Star on GitHub", Icons.Outlined.StarOutline) { context.openProjectOnGitHub() }
-        if (checkout != null) ToolButton("Leave a tip", Icons.Outlined.Coffee, action = onTip)
+        ToolButton(stringResource(R.string.star_label), Icons.Outlined.StarOutline) { context.openProjectOnGitHub() }
+        if (checkout != null) ToolButton(stringResource(R.string.tip_label), Icons.Outlined.Coffee, action = onTip)
     }
-    Text(if (checkout == null) "Tipping is unavailable in this build." else "Tips are optional. Every feature is free.",
+    Text(if (checkout == null) stringResource(R.string.tips_unavailable) else stringResource(R.string.tips_optional),
         Modifier.fillMaxWidth().padding(top = 2.dp), color = Muted, textAlign = TextAlign.Center, style = type.bodySmall)
 }
 
@@ -131,20 +127,19 @@ private fun LinkCard(link: SupportLink, profile: Boolean) {
             if (profile) {
                 BusinessCard()
             } else {
-                Text("Thank you, genuinely.", style = type.titleLarge)
+                Text(stringResource(R.string.thanks_tip), style = type.titleLarge)
                 Spacer(Modifier.height(6.dp))
-                Text("I built Driver Driver to make my own life a little easier. Hearing that it’s helped someone else get back to playing is the best part. " +
-                    "The fact you’d even think of buying me a coffee means a lot.\n\nCheers, Josh",
+                Text(stringResource(R.string.tip_why),
                     style = type.bodyMedium, color = Muted)
                 Spacer(Modifier.height(12.dp))
                 FlowRow(verticalArrangement = Arrangement.Center, itemVerticalAlignment = Alignment.CenterVertically) {
                     FilledTonalButton(onClick = { context.openWebLink(link.url) },
                         modifier = Modifier.heightIn(min = 48.dp), shape = MaterialTheme.shapes.medium) {
-                        Text("Open ${link.provider}", modifier = Modifier.weight(1f, fill = false))
+                        Text(stringResource(R.string.open_named, link.provider), modifier = Modifier.weight(1f, fill = false))
                         Spacer(Modifier.width(8.dp))
                         Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, Modifier.size(17.dp))
                     }
-                    CopyLink(link, "Copy tip link")
+                    CopyLink(link, stringResource(R.string.copy_tip))
                 }
             }
         }
@@ -154,7 +149,7 @@ private fun LinkCard(link: SupportLink, profile: Boolean) {
             code?.let { PhoneCode(it, link.provider) }
             if (profile) {
                 Spacer(Modifier.height(4.dp))
-                CopyLink(link, "Copy profile link")
+                CopyLink(link, stringResource(R.string.copy_profile))
             }
         }
     }
@@ -174,7 +169,7 @@ private fun LinkCard(link: SupportLink, profile: Boolean) {
         FlowRow(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween,
             itemVerticalAlignment = Alignment.CenterVertically) {
             ToolButton("chosenman.studio", Icons.Outlined.Language) { context.openWebLink(STUDIO_URL) }
-            Text("Scan with LinkedIn signed in to connect.", color = Muted, style = type.bodySmall)
+            Text(stringResource(R.string.scan_profile), color = Muted, style = type.bodySmall)
         }
     }
 }
@@ -221,22 +216,17 @@ private fun BusinessCard() {
 private fun CopyLink(link: SupportLink, label: String) {
     val context = LocalContext.current
     ToolButton(label, Icons.Outlined.ContentCopy) {
-        try {
-            context.getSystemService(ClipboardManager::class.java)
-                .setPrimaryClip(ClipData.newPlainText(link.provider, link.url))
-            if (Build.VERSION.SDK_INT < 33) Toast.makeText(context, "Link copied", Toast.LENGTH_SHORT).show()
-        } catch (_: SecurityException) {
-            Toast.makeText(context, "Can’t copy the link. Try scanning the code instead.", Toast.LENGTH_LONG).show()
-        }
+        context.copyText(link.provider, link.url, R.string.copied_link, R.string.link_copy_failed)
     }
 }
 
 @Composable
 private fun PhoneCode(code: BitMatrix, label: String) {
+    val description = stringResource(R.string.qr_description, label)
     Column(Modifier.width(158.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(132.dp).clip(MaterialTheme.shapes.small).background(Color.White)) {
             // Draw whole, unfiltered modules. Preserve ZXing’s white border in every theme.
-            Canvas(Modifier.fillMaxSize().semantics { contentDescription = "QR code for the $label link" }) {
+            Canvas(Modifier.fillMaxSize().semantics { contentDescription = description }) {
                 val unit = (size.minDimension / code.width).toInt().toFloat()
                 val offset = ((size.minDimension - unit * code.width) / 2).toInt().toFloat()
                 for (y in 0 until code.height) for (x in 0 until code.width) {
@@ -245,7 +235,7 @@ private fun PhoneCode(code: BitMatrix, label: String) {
             }
         }
         Spacer(Modifier.height(4.dp))
-        Text(if (label == "LinkedIn") "Connect on LinkedIn" else "Scan for $label", style = type.labelMedium, color = Muted, textAlign = TextAlign.Center)
+        Text(if (label == "LinkedIn") stringResource(R.string.connect_linkedin) else stringResource(R.string.scan_provider, label), style = type.labelMedium, color = Muted, textAlign = TextAlign.Center)
     }
 }
 

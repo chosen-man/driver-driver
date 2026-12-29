@@ -16,7 +16,7 @@ val hasReleaseSigning = listOf(
 
 android {
     namespace = "com.ubercharged.driverdriver"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = if (providers.gradleProperty("DRIVER_DRIVER_PREVIEW").orNull == "true")
@@ -24,9 +24,9 @@ android {
         manifestPlaceholders["appLabel"] = if (providers.gradleProperty("DRIVER_DRIVER_PREVIEW").orNull == "true")
             "Driver Driver Preview" else "Driver Driver"
         minSdk = 26
-        targetSdk = 36
-        versionCode = 13
-        versionName = "0.9.3"
+        targetSdk = 37
+        versionCode = 14
+        versionName = "0.9.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -80,6 +80,7 @@ dependencies {
     androidTestImplementation(composeBom)
 
     implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.appcompat:appcompat:1.8.0")
     implementation("androidx.browser:browser:1.10.0")
     implementation("com.google.zxing:core:3.5.4")
     implementation("androidx.compose.material3:material3")
@@ -96,5 +97,8 @@ dependencies {
     testImplementation("org.json:json:20240303")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    // Compose brings an older Espresso that calls a removed InputManager method on Android 17.
+    androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

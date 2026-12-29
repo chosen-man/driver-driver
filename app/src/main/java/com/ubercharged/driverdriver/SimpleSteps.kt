@@ -3,8 +3,8 @@ package com.ubercharged.driverdriver
 // Back changes what the user is reviewing. The actual folder, transfer and
 // archive checks still determine which actions are available.
 internal enum class SimpleReview { FOLDER, DRIVER }
-internal enum class SimpleBack(val label: String) {
-    MODES("Back to app mode"), FOLDER("Back to folder"), DRIVER("Back to driver"), PREVIOUS("Previous driver")
+internal enum class SimpleBack(@androidx.annotation.StringRes val label: Int) {
+    MODES(R.string.back_mode), FOLDER(R.string.back_folder), DRIVER(R.string.back_driver), PREVIOUS(R.string.previous_driver)
 }
 
 internal fun GuideAction.reviewing(review: SimpleReview?): GuideAction = when {
