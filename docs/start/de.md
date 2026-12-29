@@ -19,7 +19,9 @@ Wenn das Spiel flüssig läuft und die Grafik stimmt, bleib beim Systemtreiber. 
 
 <img src="images/de-mode.png" alt="Moduswahl auf einem Smartphone" width="210">
 
-3. Wähle einen Ordner, den dein Emulator öffnen kann. Ab Android 10 sortiert die App die Dateien unter <strong>Downloads → Driver Driver</strong> nach Entwickler. Über die Ordnerauswahl kannst du auch einen Ordner in „Dokumente“ anlegen, sofern verfügbar.
+Öffne in der Einführung zum Modus <strong>Erweitert</strong> den Bereich <strong>Entwickler</strong>. Wähle aus, wem du folgen möchtest, und tippe auf <strong>Fertig</strong>.
+
+3. Wähle einen Ordner, den dein Emulator öffnen kann. Ab Android 10 sortiert die App die Dateien unter <strong>Downloads → Driver Driver</strong> nach Entwicklern. Über die Ordnerauswahl kannst du auch einen Ordner in „Dokumente“ anlegen, sofern verfügbar.
 4. Vergleiche deine GPU mit den Angaben des Entwicklers. Bleib im Zweifel beim Systemtreiber. Passt der Treiber, lade eine ZIP- oder ADPKG-Datei herunter und lass sie unverändert.
 
 <img src="images/de-home.png" alt="Nach GPU gefilterte Treiber auf einem Handheld" width="710">
@@ -27,6 +29,8 @@ Wenn das Spiel flüssig läuft und die Grafik stimmt, bleib beim Systemtreiber. 
 ## Einen Treiber testen und bei Bedarf zurückwechseln
 
 Tippe nach dem Download auf <strong>Anleitung anzeigen</strong>. Im erweiterten Modus öffnest du <strong>Meine Treiber → Installation</strong>. Notiere den bisherigen Treiber. Suche in den Grafikeinstellungen des Spiels im Emulator nach **GPU-Treiber** oder **Driver manager**. Importiere die Datei und wähle sie aus. Starte das Spiel neu und teste dieselbe Szene.
+
+Fehlt die Treiberauswahl für das Spiel, sieh in den allgemeinen Grafikeinstellungen des Emulators nach. Änderungen dort können sich auf andere Spiele auswirken.
 
 <img src="images/de-install.png" alt="Vor dem Öffnen des Emulators Ordner und Dateinamen prüfen" width="710">
 

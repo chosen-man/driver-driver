@@ -19,6 +19,8 @@ If the game looks right and runs well, keep the system driver. If textures disap
 
 <img src="images/en-mode.png" alt="Choosing a mode on a phone" width="210">
 
+In the <strong>Advanced</strong> walkthrough, open <strong>Creators</strong>, choose who to follow and tap <strong>Done</strong>.
+
 3. Pick a folder your emulator can open. On Android 10 or later, <strong>Downloads → Driver Driver</strong> groups files by creator. If Android offers a folder picker, you can also create a folder in Documents.
 4. Check the GPU and the creator’s notes. If you’re unsure, keep the system driver. Otherwise, download one ZIP or ADPKG and leave it intact.
 
@@ -27,6 +29,8 @@ If the game looks right and runs well, keep the system driver. If textures disap
 ## Try one driver, then switch back if needed
 
 After the download, tap <strong>Show install steps</strong>. In <strong>Advanced</strong>, open <strong>My drivers → Install guide</strong>. Note your current driver. In the game’s graphics settings in your emulator, look for **GPU driver** or **Driver manager**. Import and select the file. Restart the game and try the same scene.
+
+If the game has no driver menu, check the emulator’s main graphics settings. A change there can affect other games.
 
 <img src="images/en-install.png" alt="Find the filename and folder before you open your emulator" width="710">
 

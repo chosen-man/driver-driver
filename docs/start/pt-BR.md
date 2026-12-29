@@ -19,6 +19,8 @@ Se o jogo já roda bem e a imagem está boa, mantenha o driver do sistema. Se fa
 
 <img src="images/pt-BR-mode.png" alt="Escolha do modo no celular" width="210">
 
+No passo a passo do modo <strong>Avançado</strong>, abra <strong>Criadores</strong>, escolha quem seguir e toque em <strong>Pronto</strong>.
+
 3. Escolha uma pasta que você consiga abrir no emulador. A partir do Android 10, <strong>Downloads → Driver Driver</strong> separa os arquivos por criador. Se o Android permitir, você também pode criar uma pasta em Documentos.
 4. Confira a GPU e leia as notas do criador. Se estiver em dúvida, mantenha o driver do sistema. Se for compatível, baixe um arquivo ZIP ou ADPKG e não descompacte.
 
@@ -27,6 +29,8 @@ Se o jogo já roda bem e a imagem está boa, mantenha o driver do sistema. Se fa
 ## Teste um driver e volte ao anterior se precisar
 
 Quando terminar de baixar, toque em <strong>Ver como instalar</strong>. No modo avançado, abra <strong>Meus drivers → Guia de instalação</strong>. Anote o driver atual. Nas configurações gráficas do jogo dentro do emulador, procure **Driver da GPU** ou **Driver manager**. Importe e selecione o arquivo. Reinicie o jogo e teste a mesma cena.
+
+Se o jogo não tiver um menu de drivers, veja as configurações gráficas gerais do emulador. As mudanças podem afetar outros jogos.
 
 <img src="images/pt-BR-install.png" alt="Confira a pasta e o nome do arquivo antes de abrir o emulador" width="710">
 

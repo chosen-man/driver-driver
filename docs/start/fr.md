@@ -19,6 +19,8 @@ Si le jeu tourne bien et que l’image est correcte, garde le pilote système. S
 
 <img src="images/fr-mode.png" alt="Choix du mode sur téléphone" width="210">
 
+Dans le guide du mode <strong>Avancé</strong>, ouvre <strong>Créateurs</strong>, choisis qui suivre et appuie sur <strong>Terminé</strong>.
+
 3. Choisis un dossier accessible depuis l’émulateur. À partir d’Android 10, <strong>Téléchargements → Driver Driver</strong> classe les fichiers par créateur. Si Android te le propose, tu peux aussi créer un dossier dans Documents.
 4. Vérifie le modèle de ta puce graphique et lis les notes du créateur. En cas de doute, garde le pilote système. Sinon, télécharge un seul fichier ZIP ou ADPKG et laisse-le tel quel.
 
@@ -27,6 +29,8 @@ Si le jeu tourne bien et que l’image est correcte, garde le pilote système. S
 ## Essaie un pilote et reviens à l’ancien si nécessaire
 
 Après le téléchargement, appuie sur <strong>Voir les étapes</strong>. En mode avancé, ouvre <strong>Mes pilotes → Guide d’installation</strong>. Note le pilote actuel. Dans les réglages graphiques du jeu sur l’émulateur, cherche **Pilote GPU** ou **Driver manager**. Importe et sélectionne le fichier. Relance le jeu et teste la même scène.
+
+Si le jeu ne propose pas de menu de pilotes, regarde dans les réglages graphiques généraux de l’émulateur. Un changement à cet endroit peut affecter d’autres jeux.
 
 <img src="images/fr-install.png" alt="Repère le dossier et le nom du fichier avant d’ouvrir l’émulateur" width="710">
 

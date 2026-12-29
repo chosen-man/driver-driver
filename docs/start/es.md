@@ -19,6 +19,8 @@ Si el juego se ve bien y va fluido, deja el driver del sistema. Si faltan textur
 
 <img src="images/es-mode.png" alt="Selección de modo en un teléfono" width="210">
 
+En la guía del modo <strong>Avanzado</strong>, abre <strong>Creadores</strong>, elige a quién seguir y pulsa <strong>Listo</strong>.
+
 3. Elige una carpeta que puedas abrir desde el emulador. En Android 10 o posterior, <strong>Descargas → Driver Driver</strong> organiza los archivos por creador. Si Android te permite elegir otra carpeta, puedes crearla en Documentos.
 4. Comprueba la GPU y lee las notas del creador. Si tienes dudas, quédate con el driver del sistema. Si es compatible, descarga un solo ZIP o ADPKG y déjalo sin descomprimir.
 
@@ -27,6 +29,8 @@ Si el juego se ve bien y va fluido, deja el driver del sistema. Si faltan textur
 ## Prueba un driver y vuelve al anterior si hace falta
 
 Tras la descarga, pulsa <strong>Ver pasos de instalación</strong>. En el modo avanzado, abre <strong>Mis drivers → Guía de instalación</strong>. Apunta qué driver usas. En los ajustes gráficos del juego dentro del emulador, busca **Driver de GPU** o **Driver manager**. Importa el archivo, selecciónalo y reinicia el juego para probar la misma escena.
+
+Si el juego no tiene un menú de drivers, revisa los ajustes gráficos generales del emulador. Los cambios pueden afectar a otros juegos.
 
 <img src="images/es-install.png" alt="Consulta la carpeta y el nombre del archivo antes de abrir el emulador" width="710">
 

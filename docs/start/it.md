@@ -19,6 +19,8 @@ Se la grafica è a posto e il gioco è fluido, tieni il driver di sistema. Se ma
 
 <img src="images/it-mode.png" alt="Scelta della modalità su smartphone" width="210">
 
+Nella guida alla modalità <strong>Avanzata</strong>, apri <strong>Autori</strong>, scegli chi seguire e tocca <strong>Fine</strong>.
+
 3. Scegli una cartella accessibile dall’emulatore. Da Android 10 in poi, <strong>Download → Driver Driver</strong> raggruppa i file per autore. Se Android lo consente, puoi anche creare una cartella in Documenti.
 4. Controlla la GPU e leggi le note dell’autore. Se hai dubbi, tieni il driver di sistema. Altrimenti scarica un solo ZIP o ADPKG senza estrarlo.
 
@@ -27,6 +29,8 @@ Se la grafica è a posto e il gioco è fluido, tieni il driver di sistema. Se ma
 ## Prova un driver e, se serve, torna al precedente
 
 Dopo il download, tocca <strong>Mostra i passaggi</strong>. In modalità avanzata apri <strong>I miei driver → Guida all’installazione</strong>. Prendi nota del driver attuale. Nelle impostazioni grafiche del gioco all’interno dell’emulatore cerca **Driver GPU** o **Driver manager**. Importa e seleziona il file, riavvia il gioco e prova la stessa scena.
+
+Se il gioco non ha un menu per i driver, controlla le impostazioni grafiche generali dell’emulatore. Le modifiche possono influire su altri giochi.
 
 <img src="images/it-install.png" alt="Controlla cartella e nome del file prima di aprire l’emulatore" width="710">
 

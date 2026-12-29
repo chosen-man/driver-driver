@@ -19,6 +19,8 @@ Kalau tampilan game sudah bagus dan lancar, pakai saja driver sistem. Kalau teks
 
 <img src="images/id-mode.png" alt="Memilih mode di ponsel" width="210">
 
+Dalam panduan mode <strong>Lanjutan</strong>, buka <strong>Kreator</strong>, pilih kreator yang ingin kamu ikuti, lalu ketuk <strong>Selesai</strong>.
+
 3. Pilih folder yang bisa dibuka dari emulator. Di Android 10 ke atas, opsi <strong>Unduhan → Driver Driver</strong> akan memisahkan file berdasarkan kreator. Kalau pemilih folder tersedia, kamu juga bisa membuat folder di Dokumen.
 4. Periksa GPU dan baca catatan kreator. Kalau ragu, tetap pakai driver sistem. Kalau cocok, unduh satu file ZIP atau ADPKG dan jangan diekstrak.
 
@@ -27,6 +29,8 @@ Kalau tampilan game sudah bagus dan lancar, pakai saja driver sistem. Kalau teks
 ## Coba satu driver dan kembali ke versi sebelumnya jika perlu
 
 Setelah selesai mengunduh, ketuk <strong>Lihat langkah pemasangan</strong>. Di mode lanjutan, buka <strong>Driver saya → Panduan pemasangan</strong>. Catat driver yang sedang dipakai. Buka pengaturan grafis game di emulator, lalu cari **Driver GPU** atau **Driver manager**. Impor dan pilih file tadi. Jalankan ulang game dan coba adegan yang sama.
+
+Kalau game tidak punya menu driver, periksa pengaturan grafis utama emulator. Perubahan di sana bisa memengaruhi game lain.
 
 <img src="images/id-install.png" alt="Cek folder dan nama file sebelum membuka emulator" width="710">
 
