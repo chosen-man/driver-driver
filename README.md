@@ -1,8 +1,10 @@
 # Driver Driver
 
-Find and download Turnip and Qualcomm Adreno GPU drivers for Android emulators. Follow your favourite creators on GitHub and remember which build worked for each game.
+Find and download Turnip and Adreno GPU drivers for Android emulators on phones, tablets, handhelds and consoles. Follow your favourite creators on GitHub and remember which driver worked for each game.
 
 **[Download the latest APK](https://github.com/chosen-man/driver-driver/releases/latest)** · [First download](#first-download) · [Use it in an emulator](#use-it) · [Change the theme](#appearance) · [Fix a problem](#trouble) · [All releases](https://github.com/chosen-man/driver-driver/releases)
+
+**Quick start** · [English](docs/start/en.md) · [Español](docs/start/es.md) · [Português (Brasil)](docs/start/pt-BR.md) · [Français](docs/start/fr.md) · [Deutsch](docs/start/de.md) · [Italiano](docs/start/it.md) · [日本語](docs/start/ja.md) · [简体中文](docs/start/zh-Hans.md) · [한국어](docs/start/ko.md) · [Bahasa Indonesia](docs/start/id.md) · [Русский](docs/start/ru.md)
 
 ![Advanced mode on a Retroid Pocket 6 showing driver search, Creators, Filters and release details.](docs/screenshots/guide/home.png)
 
@@ -200,7 +202,7 @@ Reports come from [EmuReady](https://www.emuready.com). Searching sends your que
 The list is handpicked. It doesn't automatically find every GitHub project.
 
 1. Open a creator's public GitHub repository. Check **Releases** for downloadable driver ZIP or ADPKG files. GitHub's automatic source code downloads aren't driver packages.
-2. In **Drivers**, tap **Creators → Add own**. Tap **Continue** on the first-use guide.
+2. In **Advanced**, finish the walkthrough or tap **Skip**. Open **Drivers → Creators → Add own** and tap **Continue** if the introduction appears.
 3. Paste the project address or just `owner/repository`. For example, the project part of `https://github.com/Vauzi-17/710` is `Vauzi-17/710`. This example is already built in, so you can simply enable it in **All creators**.
 4. Tap **Add source**. Custom sources start in notification mode. To propose a source for everyone, tap **Creators → Suggest a creator** and review the public GitHub issue before submitting it.
 
