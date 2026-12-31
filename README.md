@@ -1,24 +1,27 @@
 # Driver Driver
 
-Find GPU drivers for Android emulators, follow releases from creators on GitHub and record which version worked for each game. Use Driver Driver on a phone, tablet, handheld, console or Android TV. Your emulator needs to support importing a custom driver, and the file needs to match your GPU.
+Find GPU drivers for Android emulators and keep track of which ones work for each game. Follow creators on GitHub or DroidDeck on GitLab. Driver Driver runs on phones, tablets, handhelds, consoles and Android TV. To use a custom driver, you need an emulator that can import it and a file that matches your GPU.
 
 **[Download the latest APK](https://github.com/chosen-man/driver-driver/releases/latest)** · [First download](#first-download) · [Use it in an emulator](#use-it) · [Change the theme](#appearance) · [Fix a problem](#trouble) · [All releases](https://github.com/chosen-man/driver-driver/releases)
 
 **Quick start** · [English](docs/start/en.md) · [Español](docs/start/es.md) · [Português (Brasil)](docs/start/pt-BR.md) · [Français](docs/start/fr.md) · [Deutsch](docs/start/de.md) · [Italiano](docs/start/it.md) · [日本語](docs/start/ja.md) · [简体中文](docs/start/zh-Hans.md) · [한국어](docs/start/ko.md) · [Bahasa Indonesia](docs/start/id.md) · [Русский](docs/start/ru.md)
 
-> **New in [0.9.4](https://github.com/chosen-man/driver-driver/releases/tag/v0.9.4)** · Pick from 11 languages, filter releases by GPU and save directly to Downloads on Android 10 or later. Tap the globe at first launch or go to **Settings → Appearance → Language**.
+> **[Driver Driver 0.9.5](https://github.com/chosen-man/driver-driver/releases/tag/v0.9.5)** is a full release. [Eden Autopilot (beta)](#autopilot) is optional. You can also compare game and Eden versions, follow DroidDeck and report problems from the app.
 
-![The Advanced catalog with the GPU, Android version, creators and driver releases on one screen.](docs/screenshots/guide/home.png)
+| Browse releases by creator | Find a driver by game |
+| --- | --- |
+| ![DroidDeck releases with one file saved and another available for review.](docs/screenshots/guide/droiddeck.png) | ![Games with the optional Eden Autopilot beta above the search box.](docs/screenshots/guide/games.png) |
 
 <details>
-<summary>What changed in 0.9.4?</summary>
+<summary>What changed in 0.9.5?</summary>
 
-- **Language** follows Android by default. Tap the globe on first launch or use **Settings → Appearance → Language**. You can always select **Use device language** again. GitHub release notes, filenames, creator names and players’ reports stay as published.
-- **Device information** shows the GPU and Android version. Tap the info icon for details. **GPU matches** narrows the files on screen. An unknown GPU can still browse creators, games and saved files.
-- **Downloads → Driver Driver** on Android 10 or later creates one folder per creator without a folder picker. A custom folder still works when your device has a picker. Android 8 and 9 need a working picker. Changing the destination leaves existing files in place.
-- **Review** shows the source, file, destination and reasons to check a download. A checksum can identify a file or a change to that file. It can’t tell you whether the driver is safe or right for a game.
-- **GitHub** can reuse a complete release list for five minutes and creator profiles for a day. When GitHub sets a request limit, the app shows when to try again. Your library stays available. Signing in gives catalog requests a separate allowance.
-- **Android TV** has a launcher entry and controller navigation. Import support still depends on your emulator, hardware and available file picker.
+- **Games** now has an **Eden only** option for Switch titles. Compare the emulator and game versions in the reports you’ve loaded. Use your detected GPU or a [recognized chip and GPU pair](docs/eden-chip-matching.md) to narrow the list further.
+- **Eden Autopilot (beta)** remembers your tests on this device. With your permission it can copy a checked ZIP and compare the saved driver choice for one game. You still make the selection in Eden.
+- **Creators** skips the retired WinNative and Droid-Deck GitHub feeds. You can follow DroidDeck on GitLab. Existing files and notes stay in your library.
+- **My drivers** keeps new downloads from separate releases independent, even when the filenames match. After reconnecting a folder, you can recheck the file.
+- **Report a problem** lets you review a draft, decide whether to include device details and choose how to share it.
+
+[Read the release notes](docs/release-0.9.5.md)
 
 </details>
 
@@ -40,7 +43,7 @@ Driver Driver finds and downloads files. **You choose which driver to use inside
 ### 1. Install Driver Driver
 
 1. On your Android device, open the [latest release](https://github.com/chosen-man/driver-driver/releases/latest). You'll need Android 8.0 or newer.
-2. Under **Assets**, tap the file ending in **.apk**. For 0.9.4 that’s [Driver-Driver-v0.9.4.apk](https://github.com/chosen-man/driver-driver/releases/download/v0.9.4/Driver-Driver-v0.9.4.apk). The `.sha256` file is for checking the download. The source code ZIP is for developers.
+2. Under **Assets**, tap the file ending in **.apk**. For 0.9.5 that’s [Driver-Driver-v0.9.5.apk](https://github.com/chosen-man/driver-driver/releases/download/v0.9.5/Driver-Driver-v0.9.5.apk). The `.sha256` file is for checking the download. The source code ZIP is for developers.
 3. Open the APK from your downloads. If Android asks for permission to install from your browser or file manager, allow it for this install. You can turn that permission off again afterwards.
 4. Tap **Install** or **Update**, then **Open**. If you're updating, install over the previous GitHub version to keep your notes.
 
@@ -55,7 +58,7 @@ Driver Driver finds and downloads files. **You choose which driver to use inside
 - **Simple** is for anyone new to downloading or using drivers. You get one suggestion at a time and help with each step.
 - **Advanced** is marked **Recommended** if you’ve downloaded and used drivers before. You can choose creators, compare releases and check game reports.
 
-Updating from 0.9.3 keeps your selected mode. If you’re coming from 0.9.2, the app opens in Advanced. Switch modes anytime in **Settings → Appearance**. Both modes share your folder, creators, files, notes and update rules.
+Updating from 0.9.3 or 0.9.4 keeps your selected mode. If you’re coming from 0.9.2, the app opens in Advanced. Switch modes anytime in **Settings → Appearance**. Both modes share your folder, creators, files, notes and update rules.
 
 The first time you open each mode, a short guide appears above the screen. Follow the outline around the next button. You’ll use the actual controls and download a real file if you choose to. If your game already runs well, you can keep the system driver.
 
@@ -112,7 +115,7 @@ For your first test, leave **Automatic updates** off, **Hide GitHub prereleases*
 
 ### 3. Choose a creator
 
-A **creator** publishes drivers on GitHub. A **repository** is their project page. A **release** is a version they published, sometimes with several files for different devices or emulators.
+A **creator** publishes drivers, usually on GitHub. A **repository** is their project page. A **release** is a version they published, sometimes with several files for different devices or emulators.
 
 1. In **Drivers**, tap **Creators**. On a wide screen, look below the device details on the left.
 2. Start with **Recommended**. Tap a creator to turn it on or off. A tick means it's enabled. **All creators** shows the full list, including your own additions. Switching views doesn't change what you follow.
@@ -132,10 +135,14 @@ For **faux123**, the profile also links to [device tests](https://github.com/fau
 
 - **Adreno 740** (including the Retroid Pocket 6) — Check for your exact model first. A file marked **7xx** targets a family of GPUs. Check the notes for any exclusions or a more specific model.
 - **Adreno 722** (including the Retroid Pocket Duo) — Look for a build that explicitly includes this model. Fresh setups select [Turnip Duo](https://github.com/sherft2607/turnip-adreno722-duo), [Vauzi](https://github.com/Vauzi-17/710) and [faux123](https://github.com/faux123/turnip-faux123-driver). If you upgraded, you can enable them yourself. [Banner](https://github.com/The412Banner/Banners-Turnip) has experimental 722 builds and [ARMSX2](https://github.com/bmdhacks/armsx2-turnip) targets that emulator. Both are in **All creators**.
-- **DroidDeck** — In **All creators**, look for [DroidDeck](https://github.com/Droid-Deck/Drivers/releases) for newer builds from the WinNative team. Only the separate emulator ZIP appears. Review its requirements manually.
+- **DroidDeck** — WinNative moved to [DroidDeck on GitLab](https://gitlab.com/droiddeck/Drivers/-/releases). Driver Driver skips the old GitHub feeds and keeps your saved drivers. Previous followers can tap **Follow DroidDeck** in **Creators**. Everyone can enable DroidDeck in **All creators**. The app lists the standalone `DD-Turnip-Emu` ZIP for manual review. GitLab checks are public and separate from GitHub sign-in.
 - **Other GPUs** — Check the GPU shown in the app. If detection is wrong and you know your Adreno family, use **Settings → Downloads → Device matching**. A manual selection changes Advanced filtering and automatic downloads. Simple and both walkthroughs always use the detected GPU. A family choice can’t confirm a specific model. If your device reports a different GPU, you can’t override it as Adreno.
 
 [Mesa Android](https://github.com/nihui/mesa-turnip-android-driver/releases/tag/26.3.3) and [PanVK for Mali](https://github.com/zenithblue-oss/panvk-kbase-android/releases/tag/panvk-kbase-v27.0.0) need manual review. Mesa Android 26.3.3 contains a raw Vulkan library. Only use it with a loader that accepts this format. PanVK needs a compatible Arm GPU, kernel, 64-bit Android environment and loader. Check the project’s device list. The AdrenoTools archive needs at least Android 10 and the ADPKG archive at least Android 15. If in doubt, keep the system driver.
+
+| Follow DroidDeck on GitLab | Review a standalone emulator ZIP |
+| --- | --- |
+| ![DroidDeck profile with project, releases and the latest version in the catalog.](docs/screenshots/guide/droiddeck-profile.png) | ![The review shows the GitLab source, file size, checksum check and download folder.](docs/screenshots/guide/droiddeck-review.png) |
 
 **Three other projects in All creators** offer manual downloads. You can follow them for release alerts. They won’t be selected by the walkthrough or downloaded automatically. Check the release notes for your hardware, emulator and Android version before trying a build.
 
@@ -198,7 +205,7 @@ Load the same save or scene you tried before. Keep the resolution and other sett
 - **Better?** In **My drivers**, tap the pin icon on that archive. Use **Pins** to find it quickly later.
 - **Worse or crashing?** Close the game, return to the emulator's driver menu, choose **System**, **Default** or your previous working driver, and restart the game. You don't need to delete anything to switch back.
 
-![My drivers shows the saved file, pin, Install guide, Log a test and More.](docs/screenshots/guide/library.png)
+![My drivers shows the downloaded file, a pin, Install guide, Log a test and More.](docs/screenshots/guide/library.png)
 
 Tap **Log a test**, enter the game title and emulator version, choose **Known good** or **Has issues**, then scroll down to add notes and tap **Save**. For example, “The black road textures are gone, but the menu still flickers.” Use the same game title and emulator spelling each time to keep results together.
 
@@ -218,11 +225,32 @@ Tap **Log a test**, enter the game title and emulator version, choose **Known go
 
 | Find the right game | Compare similar hardware |
 | --- | --- |
-| ![Mario Kart 8 Deluxe in the game search results with View reports.](docs/screenshots/guide/search.png) | ![Same GPU only filters the loaded reports for Adreno 740.](docs/screenshots/guide/reports.png) |
+| ![Mario Kart 8 Deluxe with View reports and Eden only in the search results.](docs/screenshots/guide/search.png) | ![Same GPU only filters the loaded reports for Adreno 740.](docs/screenshots/guide/reports.png) |
 
 When your own test history matches the game title and detected GPU, **Your last working driver** shows a successful archive for each emulator. A later failed test rules that archive out for that combination. Share or download the older file and [select it in the emulator](#use-it).
 
+You can remove an unwanted bookmark from **Saved reports** even when offline. Tap **Undo** to put it back. If your device cannot save a change, DD keeps the last saved version. Free some storage and tap **Retry**. If a page or report fails to load, try the same button again. DD keeps the reports you already loaded. If a driver conflicts with the listed GPU or yours, DD explains the mismatch and leaves the original report available to read.
+
+Choose **Eden only** on a Switch game. Use **Eden version** and **Game version** to narrow the results. On supported devices you can also compare the [chip and GPU](docs/eden-chip-matching.md). Loading more reports updates the counts. For example, when we checked *Mario Kart 8 Deluxe*, 2 of the 140 Eden reports matched Eden 0.2.1 and game version 3.0.4. Your results can change as players add reports.
+
 Reports come from [EmuReady](https://www.emuready.com). Searching sends your query and opening reports sends the selected IDs. Your test notes, driver library and GitHub token stay out of those requests. No EmuReady account is needed. [Privacy policy](https://www.emuready.com/privacy) · [Public API](https://www.emuready.com/docs/api/reference)
+
+<a id="autopilot"></a>
+## Eden Autopilot (beta)
+
+**This feature is optional.** It’s for the standard Android build of **Eden 0.2.1** on Android 11 or newer. You can skip it and keep using the regular install guide for any compatible emulator.
+
+1. Go to **Advanced → Games → Eden Autopilot (beta)**. Choose **Try Autopilot** or **Not now**.
+2. Pick **Set up a game**. Copy its details from Eden or fill in the fields yourself. Check the active game update.
+3. Choose **System driver** or review a compatible ZIP you downloaded in Driver Driver. For a ZIP, choose **Copy or verify in Eden**, then select Eden’s `gpu_drivers` folder.
+4. **Select the driver for that game in Eden.** If Eden asks how to launch, choose **Custom**. A saved setting alone can’t tell you which driver ran.
+5. Try the same part of the game. Save your result or choose **Not tested** if you’re unsure. The bug icon opens an optional report you can review before sending.
+
+| Start or skip the beta | Compare emulator and game versions |
+| --- | --- |
+| ![Eden Autopilot beta invitation with Try Autopilot, Not now and Report a problem.](docs/screenshots/guide/autopilot.png) | ![Eden reports filtered by emulator and game version.](docs/screenshots/guide/eden-filters.png) |
+
+[Follow the illustrated guide](docs/eden-preview.md) · [Report a beta issue](docs/eden-preview.md#report-a-problem)
 
 <a id="add"></a>
 ## Add a creator or suggest one
@@ -273,6 +301,8 @@ If you only want to check for drivers when you open the app, use the refresh arr
 
 A custom creator starts on **Notify**. If you explicitly choose automatic downloads for that project, the release must identify an Android package, match your selected GPU and include a SHA-256 checksum from GitHub.
 
+For DroidDeck, **Notify** can still alert you about a verified newest release if only an older archive failed its check. DD waits if it can’t confirm which release is newest. A partial check never starts an automatic download.
+
 If there are several possible files, no eligible automatic match or a file over the size limit, look for a notification and review the release manually. Automatic downloads save files only. Your emulator keeps using the driver you selected.
 
 <a id="login"></a>
@@ -315,6 +345,8 @@ For a full check or a backup, open **My drivers → Storage & backup**. Before m
 - **Delete file** permanently removes the linked archive. The library entry and game history stay. If you also want to remove the record, delete the file first.
 - **Forget** removes the library entry and its notes. The archive stays in your folder. Use **Undo** if you forgot a record by mistake. Undo can't restore a deleted file.
 
+When separate releases use the same name and contents, new downloads keep their own files. If two older entries already point to one file, DD blocks deletion to protect the other entry. Check your notes before you forget a record or link it to a separate copy.
+
 Both actions ask for confirmation. Tap the filled pin to unpin a protected archive first. If the app can't confirm the file belongs to the selected folder, check its location before trying again. Automatic downloads skip a copy you deliberately deleted. You can still download it again manually.
 
 ![Delete confirmation showing the creator and filename and explaining that game history is kept.](docs/screenshots/guide/delete.png)
@@ -325,16 +357,25 @@ Both actions ask for confirmation. Tap the filled pin to unpin a protected archi
 | What you see | What to try |
 | --- | --- |
 | No drivers listed | Enable a creator, clear the search and tap refresh. Check your connection and any error beside the source. |
-| A creator failed to refresh | Tap **Details** for the reason. **Retry failed** checks just the affected creators. Saved results may be older than GitHub. |
+| A creator failed to refresh | Tap **Details** for the reason. **Try again** checks just the affected creators. Saved results can be older than the creator’s release page. |
 | GitHub request limit reached | Wait until the time shown or [sign in](#login) for a higher catalog allowance. You can still use **My drivers**. App update checks use GitHub’s guest allowance. |
-| A version is missing | Turn off **Show most recent only** and tap **Older releases**. Repeat to expand the search up to 96 releases per source. **Hide GitHub prereleases** follows the creator's GitHub label. |
+| A version is missing | Turn off **Show most recent only** and tap **Older releases**. Repeat to expand the search up to 96 releases per GitHub source. DroidDeck checks the six latest GitLab releases. **Hide GitHub prereleases** follows the creator's GitHub label. |
 | Unsure which version changed something | Open **Details → Compare with another release** and tap **Compare** on the second one. Read the notes and filenames together. Tap **Clear** on the first release when done. |
 | The emulator can't see the file | Check **My drivers** for **Downloaded**. A **Saved for later** entry still needs downloading. Open the creator subfolder and check the emulator accepts that archive type. |
+| Storage is full, read-only or unavailable | Check that your card is connected. If it shows read errors, protect your files before trying more writes. Choose **Downloads** for a new copy on internal storage, or free space if the destination is full. Changing folders leaves your existing files where they are. |
 | The screen goes black or the game crashes | Return to the emulator's settings before launching the game. Restore the previous driver or **System**. Check both per-game and global settings. |
 | Automatic updates seem quiet | Check the folder, global switch, network restriction, notification permission, creator rule and size limit. Check **Settings → Downloads** for the last result. |
 | GitHub approved the request but you're still a guest | Reopen Driver Driver and wait a few seconds. Use **View code** and **I've authorized**. If the request expired, retry with the newest code. |
 
-Still stuck? [Open an issue](https://github.com/chosen-man/driver-driver/issues/new) with your device, GPU, Android version, emulator, driver filename and what happened. Leave out sign-in codes, personal details and library backups.
+### Report a problem
+
+Tap **Help → Report a problem** or the bug icon in **Settings**. Describe what went wrong and tap **Review report**. Choose **Review on GitHub** for a public issue, **Draft email** to contact the studio directly, or **Copy report** to keep the text for later. You decide when to post or send. Device details are optional and off by default.
+
+Trying [Eden Autopilot (beta)](docs/eden-preview.md#report-a-problem)? The bug icon is also at the top of each setup screen. **I had a problem** opens a short checklist. Choose **Not tested** to keep your last result or **Save issue for this driver** to record a problem on your device. Use **Report a problem** separately to tell us about a bug.
+
+![Report a problem in Driver Driver 0.9.5 with optional device information turned off.](docs/screenshots/guide/report-problem.png)
+
+On any version you can [open a GitHub issue](https://github.com/chosen-man/driver-driver/issues/new) or [email Chosen Man Studio](mailto:hello@chosenman.studio). Tell us what you tapped, what you expected and what happened. Please leave out sign-in codes, personal details, paths and library backups.
 
 <a id="appearance"></a>
 ## Make Driver Driver your own
@@ -407,7 +448,7 @@ Open the project in Android Studio with Android SDK Platform 37.0 installed, or 
 
 `bash gradlew :app:assembleDebug`
 
-For an isolated test app that can coexist with the production install, run `bash gradlew :app:assembleDebug -PDRIVER_DRIVER_PREVIEW=true`. This uses the package ID `com.ubercharged.driverdriver.preview` and the label Driver Driver Preview. Do not publish that debug build as a production release.
+For an isolated test app that can coexist with the production install, run `bash gradlew :app:assembleDebug -PDRIVER_DRIVER_PREVIEW=true`. This uses the package ID `com.ubercharged.driverdriver.preview` and the label Driver Driver Preview. Both builds include [Eden Autopilot (beta)](docs/eden-preview.md). The isolated build uses **Downloads → Driver Driver Preview** for new automatic folder choices and skips official app update checks. Keep test builds separate from official releases.
 
 Forks can provide their own GitHub OAuth app with Device Flow enabled and can override the donation destination with these options.
 
@@ -434,7 +475,7 @@ With those variables set, run `bash gradlew :app:assembleRelease`. Without them,
 
 ## Safety and scope
 
-Driver Driver downloads release assets exactly as their creators published them. It does not flash system drivers, modify another app's files, unpack archives, or install a driver into an emulator. Before showing import steps, the app checks the archive against a saved checksum, looks for driver metadata and the named library, and checks the minimum Android version. These checks cannot guarantee that a file is trustworthy or will work. Compatibility depends on the device GPU, Android version, emulator, game, and individual driver release. Keep a known-good driver and change one variable at a time.
+Driver Driver downloads release assets exactly as their creators published them. Android and emulator settings stay unchanged. Eden Autopilot (beta) can copy a checked ZIP into Eden’s driver folder when you choose it in Android’s file picker. You select the driver inside Eden. Before showing import steps, the app checks the archive against a saved checksum, looks for driver metadata and the named library, and checks the minimum Android version. These checks cannot guarantee that a file is trustworthy or will work. Compatibility depends on the device GPU, Android version, emulator, game, and individual driver release. Keep a known-good driver and change one variable at a time.
 
 Driver Driver is not affiliated with GitHub, EmuReady, emulator projects, hardware manufacturers, or the listed driver creators. Users are responsible for reviewing each repository and complying with its terms.
 

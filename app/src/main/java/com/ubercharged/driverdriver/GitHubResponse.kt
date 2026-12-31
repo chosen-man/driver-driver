@@ -29,6 +29,6 @@ internal fun githubProblem(status: Int, asset: Boolean = false, reset: Long? = n
 
 internal fun Exception.catalogProblem(): Problem = when (this) {
     is AppFailure -> problem
-    is java.io.IOException -> Problem(msg(R.string.network_unavailable), retryable = true)
-    else -> Problem(msg(R.string.load_release_failure))
+    else -> storageIssue()?.let { Problem(msg(it.label)) } ?: if (this is java.io.IOException)
+        Problem(msg(R.string.network_unavailable), retryable = true) else Problem(msg(R.string.load_release_failure))
 }

@@ -78,13 +78,13 @@ class AppPreferences(context: Context) {
         set(value) { prefs.edit { putBoolean(KEY_AUTO_UPDATE, value) } }
 
     var enabledRepos: Set<String>
-        get() = prefs.getStringSet(KEY_ENABLED_REPOS, null)?.toSet()
-            ?: DriverCatalog.defaultRepos(prefs.getStringSet(KEY_SEEN_CURATED_REPOS, null))
-        set(value) { prefs.edit { putStringSet(KEY_ENABLED_REPOS, value) } }
+        get() = DriverCatalog.active(prefs.getStringSet(KEY_ENABLED_REPOS, null)
+            ?: DriverCatalog.defaultRepos(prefs.getStringSet(KEY_SEEN_CURATED_REPOS, null)))
+        set(value) { prefs.edit { putStringSet(KEY_ENABLED_REPOS, DriverCatalog.active(value)) } }
 
     var customRepos: Set<String>
-        get() = prefs.getStringSet(KEY_CUSTOM_REPOS, emptySet())?.toSet().orEmpty()
-        set(value) { prefs.edit { putStringSet(KEY_CUSTOM_REPOS, value) } }
+        get() = DriverCatalog.active(prefs.getStringSet(KEY_CUSTOM_REPOS, null).orEmpty())
+        set(value) { prefs.edit { putStringSet(KEY_CUSTOM_REPOS, DriverCatalog.active(value)) } }
 
     var downloadMarkers: Set<String>
         get() = prefs.getStringSet(KEY_DOWNLOADED_URLS, emptySet())?.toSet().orEmpty()
@@ -125,6 +125,10 @@ class AppPreferences(context: Context) {
         get() = prefs.getBoolean(KEY_RAMBO_MODE, false)
         set(value) { prefs.edit { putBoolean(KEY_RAMBO_MODE, value) } }
 
+    var autopilotStarted: Boolean
+        get() = prefs.getBoolean("autopilot_intro_v1", false)
+        set(value) { prefs.edit { putBoolean("autopilot_intro_v1", value) } }
+
     var skipAddSourceGuide: Boolean
         get() = prefs.getBoolean(KEY_SKIP_ADD_SOURCE_GUIDE, false)
         set(value) { prefs.edit { putBoolean(KEY_SKIP_ADD_SOURCE_GUIDE, value) } }
@@ -156,7 +160,7 @@ class AppPreferences(context: Context) {
 
     fun rule(repo: String): String {
         val saved = prefs.getString("rule:$repo", null)
-        if (saved == "Off") return saved
+        if (saved == "Off" || DriverCatalog.retired(repo)) return "Off"
         if (DriverCatalog.isManual(repo)) return "Notify"
         if (saved == null && DriverCatalog.starter.any { it.repo == repo }) return "Download"
         return saved?.takeIf { it in setOf("Download", "Balanced", "Performance") } ?: "Notify"
@@ -172,7 +176,27 @@ class AppPreferences(context: Context) {
         prefs.edit { putString("seen:$repo", tag) }
     }
 
+    val showDroidDeckMove: Boolean
+        get() = prefs.getBoolean(KEY_DROID_MOVE, false) && DriverCatalog.DROID !in enabledRepos
+
+    fun dismissDroidDeckMove() = prefs.edit { remove(KEY_DROID_MOVE) }
+
     fun configureCreators(profile: DeviceProfile) {
+        // The worker may run before this migration. Both getters also exclude retired IDs.
+        // An explicit empty selection must stay empty, including when the last feed retired.
+        val rawEnabled = prefs.getStringSet(KEY_ENABLED_REPOS, null)
+        val rawCustom = prefs.getStringSet(KEY_CUSTOM_REPOS, null)
+        val seen = prefs.getStringSet(KEY_SEEN_CURATED_REPOS, null).orEmpty()
+        val implicit = rawEnabled == null && "WinNative-Emu/Drivers" in seen && "Droid-Deck/Drivers" !in seen
+        val followed = rawEnabled.orEmpty().any(DriverCatalog::retired)
+        if (implicit || followed || rawCustom.orEmpty().any(DriverCatalog::retired)) {
+            prefs.edit {
+                if (implicit) putStringSet(KEY_ENABLED_REPOS, DriverCatalog.defaultRepos(seen))
+                if ((implicit || followed) && DriverCatalog.DROID !in rawEnabled.orEmpty()) putBoolean(KEY_DROID_MOVE, true)
+                rawEnabled?.let { putStringSet(KEY_ENABLED_REPOS, DriverCatalog.active(it)) }
+                rawCustom?.let { putStringSet(KEY_CUSTOM_REPOS, DriverCatalog.active(it)) }
+            }
+        }
         normalizeCreators()
         if (prefs.contains(KEY_SEEN_CURATED_REPOS)) return
         // Persist the new-install defaults so catalog changes cannot silently alter the selection.
@@ -206,6 +230,7 @@ class AppPreferences(context: Context) {
 
     companion object {
         private val downloadLock = Any()
+        private const val KEY_DROID_MOVE = "droiddeck_moved"
         private const val KEY_MODE = "app_mode"
         private const val KEY_DESTINATION = "destination_uri"
         private const val KEY_DESTINATION_NAME = "destination_name"

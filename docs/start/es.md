@@ -4,7 +4,7 @@
 
 Encuentra drivers de GPU para tu emulador, sigue a sus creadores en GitHub y guarda qué versión te funcionó en cada juego. Puedes usar la app en un teléfono, una tablet, una consola portátil o Android TV con un emulador compatible.
 
-**[Descargar el APK más reciente](https://github.com/chosen-man/driver-driver/releases/latest)** · [GitHub](../../README.md) · [v0.9.4](https://github.com/chosen-man/driver-driver/releases/tag/v0.9.4)
+**[Descargar el APK más reciente](https://github.com/chosen-man/driver-driver/releases/latest)** · [GitHub](../../README.md) · [v0.9.5](https://github.com/chosen-man/driver-driver/releases/tag/v0.9.5)
 
 > El APK instala Driver Driver. El ZIP o ADPKG es el archivo que eliges en el emulador.
 
@@ -41,5 +41,13 @@ Si va peor, cierra el juego, selecciona **Sistema**, **Predeterminado** o el úl
 ## Seguir a un creador
 
 En <strong>Avanzado</strong>, termina la guía o pulsa <strong>Omitir</strong>. Ve a <strong>Drivers → Creadores → Añadir</strong> y pulsa <strong>Continuar</strong> si aparece. Pega el enlace al repositorio público de GitHub o escribe `autor/repositorio` y pulsa <strong>Añadir fuente</strong>. Busca los drivers en **Releases**. Evita los archivos de código fuente que genera GitHub.
+
+## [Eden Autopilot (beta)](../eden-preview.md)
+
+<strong>Avanzado → Juegos → Eden Autopilot (beta)</strong>
+
+Esta función opcional requiere Android 11 o posterior y la versión estándar de Eden 0.2.1 para Android. Con tu permiso, Driver Driver verifica y copia el ZIP del driver. Tú eliges el driver de cada juego en Eden. Si algo falla, toca el icono del insecto.
+
+<img src="images/es-autopilot.png" alt="Eden Autopilot (beta) · Probar Autopilot · Ahora no · Informar de un problema" width="710">
 
 **[Informar de un problema](https://github.com/chosen-man/driver-driver/issues/new)** · Indica la GPU, la versión de Android, el emulador, el juego y el nombre del archivo. Omite códigos, datos personales y archivos privados.

@@ -28,7 +28,7 @@ internal fun Context.hasDocumentPicker(): Boolean {
 }
 
 internal fun Context.folderDisplayName(name: String): String =
-    if (name == DOWNLOADS_LABEL) getString(R.string.downloads) + " → Driver\u00a0Driver" else name
+    if (name == DOWNLOADS_LABEL) getString(R.string.downloads) + " → " + downloadsDirectory.replaceFirst(" ", "\u00a0") else name
 
 @Composable
 internal fun StorageChoice(hasPicker: Boolean, useDownloads: () -> Unit, browse: () -> Unit, dismiss: () -> Unit) {

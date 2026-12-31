@@ -3,6 +3,7 @@ package com.ubercharged.driverdriver
 import com.ubercharged.driverdriver.DeviceAdvisor.Match
 
 internal fun DriverAsset.repository(): String? = runCatching {
+    if (DroidDeckFeed.tagFor(this) != null) return DriverCatalog.DROID
     val url = java.net.URI(downloadUrl)
     val repo = url.path.removePrefix("/").substringBefore("/releases/download/")
     repo.takeIf { url.scheme == "https" && url.host == "github.com" && url.userInfo == null &&
@@ -13,6 +14,15 @@ internal fun DriverAsset.repository(): String? = runCatching {
         } }
     }
 }.getOrNull()
+
+internal fun DriverAsset.publishedChecksumLabel(): String? {
+    if (sha256 == null) return null
+    return when (repository()) {
+        DriverCatalog.DROID -> "SHA-256 · GitLab"
+        null -> "SHA-256"
+        else -> "SHA-256 · GitHub"
+    }
+}
 
 internal data class ArchiveReview(
     val match: DeviceAdvisor.Advice,
@@ -54,6 +64,7 @@ internal fun reviewArchive(
     val blocked = when {
         repo == null || release != null && !repo.equals(release.sourceRepo, true) ->
             msg(R.string.source_mismatch)
+        DriverCatalog.retired(repo) -> msg(R.string.archived_summary)
         !DownloadPolicy.validDigest(asset) -> msg(R.string.checksum_changed)
         advice.match == Match.OTHER -> advice.reason
         spec != null && !spec.met(sdk, hasArm64) -> msg(R.string.requires_spec, msg(spec.description))

@@ -15,6 +15,13 @@ import kotlinx.coroutines.sync.withLock
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 
+internal fun DriverRelease.checkInBackground(rule: String, issue: Problem?): Boolean {
+    if (rule == "Off") return false
+    if (issue == null) return true
+    return rule == "Notify" && sourceRepo == DriverCatalog.DROID && newestOnPartialPage &&
+        issue.message.id == R.string.files_unverified
+}
+
 class DriverUpdateWorker(appContext: Context, params: WorkerParameters) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val prefs = AppPreferences(applicationContext)
@@ -39,19 +46,23 @@ class DriverUpdateWorker(appContext: Context, params: WorkerParameters) : Corout
             }
             val snapshot = client.loadCatalog(sources)
             val override = prefs.gpuGenerationOverride
-            val profile = DeviceAdvisor.withOverride(DeviceAdvisor.detect(), override)
+            val detected = DeviceAdvisor.detect()
+            val profile = DeviceAdvisor.withOverride(detected, override)
             val failures = snapshot.failures.toMutableMap()
             val library = (applicationContext as DriverDriverApp).library
             val downloader = DriverDownloader(applicationContext, client)
             var reviewCount = 0
+            var destinationIssue: BackgroundIssue? = null
             DeviceAdvisor.eligible(snapshot.releases,profile,prefs.stableOnly,prefs.recommendedOnly,true).forEach { release ->
                 val rule=prefs.rule(release.sourceRepo)
                 if (isStopped || !prefs.autoUpdate || prefs.destinationUri != destination) return@withContext Result.success()
-                if (rule == "Off" || release.sourceRepo !in prefs.enabledRepos || release.sourceRepo in failures) return@forEach
-                val eligible = DeviceAdvisor.eligible(listOf(release), profile, prefs.stableOnly,
-                    recommended = true, latest = true, unattended = true).flatMap { it.assets }
+                if (release.sourceRepo !in prefs.enabledRepos || !release.checkInBackground(rule, failures[release.sourceRepo])) return@forEach
+                // A notification never needs a second compatibility pass or a download candidate.
+                val eligible = if (rule == "Notify") emptyList() else DeviceAdvisor.eligible(
+                    listOf(release), profile, prefs.stableOnly,
+                    recommended = true, latest = true, unattended = true,
+                ).flatMap { it.assets }
                 val files=when(rule) {
-                    "Notify" -> emptyList()
                     "Balanced" -> eligible.filter { it.name.contains("-b_",true) }
                     "Performance" -> eligible.filter { it.name.contains("-p_",true) }
                     "Download" -> eligible
@@ -86,6 +97,9 @@ class DriverUpdateWorker(appContext: Context, params: WorkerParameters) : Corout
                             prefs.markNotified(release.sourceRepo, key)
                         }
                     } else if (!DownloadPolicy.skipSaved(asset, previous, prefs.downloadMarkers)) try {
+                        // Stop writes to a failed destination for this run, but keep checking
+                        // other creators for notifications and files that need review.
+                        if (destinationIssue != null) return@withLock
                         // Network status is a system call. Avoid doing it for each 64 KiB read.
                         var nextCheck = 0L
                         val saved = downloader.download(destination, release.sourceRepo.substringBefore('/'), asset,
@@ -95,31 +109,35 @@ class DriverUpdateWorker(appContext: Context, params: WorkerParameters) : Corout
                                     nextCheck = now + 500
                                     stopped() || library.entries.value.firstOrNull { it.asset.archiveKey == asset.archiveKey } != previous
                                 } else false
-                            }, previousChecksum = previous?.checksum)
+                            }, previousChecksum = previous?.checksum, library = library)
                         library.save(SavedDriver(asset, release.sourceRepo.substringBefore('/'), release.title,
-                            release.htmlUrl, saved.uri, Instant.now().toString(), localSha256 = saved.sha256.takeIf { asset.sha256 == null }), keepNotes = true)
+                            release.htmlUrl, saved.uri, Instant.now().toString(), localSha256 = saved.sha256.takeIf { asset.sha256 == null },
+                            confirmedGpu = confirmedGpuForEden(release, asset, detected,
+                                android.os.Build.VERSION.SDK_INT)), keepNotes = true)
                         prefs.markDownloaded(asset.archiveKey,destination)
                         count++
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
-                        failures[release.sourceRepo] = downloadFailure(error)
+                        val issue = error.destinationIssue()
+                        if (issue != null) destinationIssue = issue
+                        else failures[release.sourceRepo] = downloadFailure(error)
                     }
                 }
             }
-            prefs.lastUpdateSummary = BackgroundCheck(Instant.now(), count, reviewCount, failures.keys.toList()).encode()
-            if (failures.isEmpty() || runAttemptCount >= 2 || failures.values.none { it.retryable }) Result.success() else Result.retry()
+            prefs.lastUpdateSummary = BackgroundCheck(Instant.now(), count, reviewCount, failures.keys.toList(), destinationIssue).encode()
+            if (destinationIssue != null || runAttemptCount >= 2 || failures.values.none { it.retryable }) Result.success() else Result.retry()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            val issue = when (error) {
-                is SecurityException, is java.io.FileNotFoundException -> BackgroundIssue.FOLDER
+            val destinationError = error.destinationIssue()
+            val issue = destinationError ?: when (error) {
                 is java.io.IOException -> BackgroundIssue.NETWORK
                 is AppFailure -> if (error.problem.message.id == R.string.restore_before) BackgroundIssue.LIBRARY else BackgroundIssue.OTHER
                 else -> BackgroundIssue.OTHER
             }
             prefs.lastUpdateSummary = BackgroundCheck(Instant.now(), count, failure = issue).encode()
-            if (runAttemptCount < 2 && error.catalogProblem().retryable) Result.retry() else Result.success()
+            if (destinationError == null && runAttemptCount < 2 && error.catalogProblem().retryable) Result.retry() else Result.success()
         }
     }
 }

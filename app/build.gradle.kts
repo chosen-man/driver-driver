@@ -14,19 +14,23 @@ val hasReleaseSigning = listOf(
     releaseKeyPassword,
 ).all { !it.isNullOrBlank() }
 
+val preview = providers.gradleProperty("DRIVER_DRIVER_PREVIEW").orNull == "true"
+
 android {
     namespace = "com.ubercharged.driverdriver"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = if (providers.gradleProperty("DRIVER_DRIVER_PREVIEW").orNull == "true")
+        applicationId = if (preview)
             "com.ubercharged.driverdriver.preview" else "com.ubercharged.driverdriver"
-        manifestPlaceholders["appLabel"] = if (providers.gradleProperty("DRIVER_DRIVER_PREVIEW").orNull == "true")
+        manifestPlaceholders["appLabel"] = if (preview)
             "Driver Driver Preview" else "Driver Driver"
         minSdk = 26
         targetSdk = 37
-        versionCode = 14
-        versionName = "0.9.4"
+        // Both apps include the optional Eden beta. Only the test app has isolated storage and updates.
+        buildConfigField("boolean", "IS_PREVIEW_BUILD", preview.toString())
+        versionCode = 20
+        versionName = if (preview) "0.9.5-preview" else "0.9.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

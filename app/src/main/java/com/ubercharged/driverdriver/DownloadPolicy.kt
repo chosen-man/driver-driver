@@ -42,11 +42,13 @@ internal object DownloadPolicy {
             previous?.relinked == true || previous?.removedByUser == true || previous?.documentUri != null
 
     private val digest = Regex("[a-fA-F0-9]{64}")
-    internal fun validDigest(asset: DriverAsset) = asset.sha256 == null || digest.matches(asset.sha256)
+    internal fun validDigest(asset: DriverAsset) = validDigest(asset.sha256)
+    internal fun validDigest(value: String?) = value == null || digest.matches(value)
 
     fun automatic(release: DriverRelease, asset: DriverAsset, match: DeviceAdvisor.Match, sdk: Int): Boolean {
         if (match != DeviceAdvisor.Match.EXACT && match != DeviceAdvisor.Match.FAMILY &&
             match != DeviceAdvisor.Match.UNIVERSAL) return false
+        if (DriverCatalog.retired(release.sourceRepo)) return false
         if (release.sourceRepo.equals(DriverCatalog.BANNER, true) || DriverCatalog.isManual(release.sourceRepo)) return false
         if (release.sourceRepo.equals(PURPLE, true) && !DeviceAdvisor.hasPackageTarget(release, asset)) return false
         if (!release.sourceRepo.equals(asset.repository(), true) || !validDigest(asset)) return false

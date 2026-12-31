@@ -20,19 +20,21 @@ class GitHubAuthStore(context: Context) {
     private val prefs = context.getSharedPreferences("driver_driver_auth", Context.MODE_PRIVATE)
 
     val userName: String?
-        get() = prefs.getString(KEY_USER, null)
+        get() = synchronized(sessionLock) { prefs.getString(KEY_USER, null) }
 
-    private fun encrypt(token: String, name: String, ivName: String): android.content.SharedPreferences.Editor {
+    private data class Encrypted(val data: String, val iv: String)
+
+    private fun encrypt(token: String): Encrypted {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key())
-        return prefs.edit()
-            .putString(name, Base64.encodeToString(cipher.doFinal(token.toByteArray()), Base64.NO_WRAP))
-            .putString(ivName, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+        return Encrypted(Base64.encodeToString(cipher.doFinal(token.toByteArray()), Base64.NO_WRAP),
+            Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
     }
 
     fun finish(token: String, user: String) = synchronized(sessionLock) {
-        if (!encrypt(token, KEY_TOKEN, KEY_IV).putString(KEY_USER, user)
-                .remove("pending").remove("pendingIv").commit()) fail(msg(R.string.login_save_failed))
+        val encrypted = encrypt(token)
+        prefs.commitStrings(R.string.login_save_failed, KEY_TOKEN to encrypted.data, KEY_IV to encrypted.iv,
+            KEY_USER to user, "pending" to null, "pendingIv" to null)
     }
 
     // Workers can finish old requests after the user signs in again. Never clear an unrelated session.
@@ -43,11 +45,14 @@ class GitHubAuthStore(context: Context) {
     }
 
     fun rememberPending(pending: PendingLogin?) = synchronized(sessionLock) {
-        if(pending==null) prefs.edit().remove("pending").remove("pendingIv").apply()
-        else encrypt(pending.encode(),"pending","pendingIv").apply()
+        val encrypted = pending?.let { encrypt(it.encode()) }
+        prefs.edit {
+            putString("pending", encrypted?.data)
+            putString("pendingIv", encrypted?.iv)
+        }
     }
 
-    fun hasPending() = prefs.contains("pending")
+    fun hasPending() = synchronized(sessionLock) { prefs.contains("pending") }
     fun pending(): PendingLogin? = synchronized(sessionLock) { decrypt("pending", "pendingIv") }?.let {
         runCatching { PendingLogin.decode(it) }.getOrNull()
     }

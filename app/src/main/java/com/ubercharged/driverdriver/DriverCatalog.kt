@@ -8,8 +8,21 @@ object DriverCatalog {
     const val FAUX = "faux123/turnip-faux123-driver"
     const val BANNER = "The412Banner/Banners-Turnip"
     const val ARMS = "bmdhacks/armsx2-turnip"
-    const val DROID = "Droid-Deck/Drivers"
-    private const val WINNATIVE = "WinNative-Emu/Drivers"
+    // Keep the provider in the ID. A similarly named GitHub project is a different source.
+    const val DROID = "DroidDeck/Drivers@GitLab"
+    private val repoFormat = Regex("^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}$")
+    private val forbidden = Regex("[\\\\/:*?\"<>|]")
+    private val controls = Regex("""[\p{Cc}\p{Cf}]""")
+    private val retired = setOf("WinNative-Emu/Drivers", "Droid-Deck/Drivers", "Droid-Deck/Drivers-CI")
+    fun retired(repo: String?) = retired.any { it.equals(repo?.trim(), true) }
+    fun active(repos: Set<String>) = repos.filterNotTo(linkedSetOf(), ::retired)
+    fun projectUrl(repo: String) = when {
+        repo == DROID || retired(repo) -> DroidDeckFeed.PROJECT
+        else -> "https://github.com/$repo"
+    }
+    fun displayRepo(repo: String) = if (repo == DROID) "GitLab · droiddeck/Drivers" else repo
+    fun isDroidDeck(repo: String) = repo == DROID || repo.equals("Droid-Deck/Drivers", true)
+
     val starter = listOf(
         DriverSource(
             repo = "K11MCH1/AdrenoToolsDrivers",
@@ -38,6 +51,7 @@ object DriverCatalog {
     const val PEANUTS = "Alliance-Sky/turnip-peanuts-native"
 
     private val manual = listOf(
+        DriverSource(DROID, "DroidDeck", summary = R.string.droid_summary),
         DriverSource(MESA_LIBRARY, "Mesa Android", summary = R.string.mesa_summary),
         DriverSource(PANVK, "PanVK for Mali", summary = R.string.panvk_summary),
         DriverSource(TURNIP_Z, "TurnipZ", summary = R.string.turnipz_summary),
@@ -52,21 +66,13 @@ object DriverCatalog {
         DriverSource(FAUX, "faux123", summary = R.string.faux_summary),
         DriverSource(BANNER, "Banner", summary = R.string.banner_summary),
         DriverSource(ARMS, "ARMSX2", summary = R.string.arms_summary),
-        DriverSource(DROID, "DroidDeck", summary = R.string.droid_summary),
     ) + manual
-    val curated = starter + extra + DriverSource(
-        WINNATIVE, "WinNative", summary = R.string.archived_summary,
-    )
+    val curated = starter + extra
 
-    // Older installs without an explicit selection followed WinNative by default.
-    fun defaultRepos(previouslySeen: Set<String>?): Set<String> {
-        val repos = starter.map { it.repo }.toSet() +
+    fun defaultRepos(previouslySeen: Set<String>?): Set<String> =
+        starter.map { it.repo }.toSet() +
             if (previouslySeen != null && MESA_LIBRARY in previouslySeen && PANVK !in previouslySeen)
                 setOf(MESA_LIBRARY) else emptySet()
-        return if (previouslySeen != null && WINNATIVE in previouslySeen && DROID !in previouslySeen) {
-            repos + WINNATIVE
-        } else repos
-    }
 
     fun initialRepos(profile: DeviceProfile): Set<String> = when {
         profile.label == "Adreno 722" || profile.hasArmModel -> recommended(profile).map { it.repo }.toSet()
@@ -81,7 +87,7 @@ object DriverCatalog {
         if (gen !in 6..8) return emptyList()
         return curated.filter {
             !isManual(it.repo) && when(it.repo) {
-                DUO, BANNER, ARMS, DROID, WINNATIVE -> false
+                DUO, BANNER, ARMS -> false
                 VAUZI -> profile.label in setOf("Adreno 710","Adreno 720")
                 else -> true
             }
@@ -89,10 +95,10 @@ object DriverCatalog {
     }
 
     fun isValidRepo(value: String): Boolean =
-        value.matches(Regex("^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}$")) && value.substringAfter('/') !in setOf(".", "..")
+        value.matches(repoFormat) && value.substringAfter('/') !in setOf(".", "..")
 
     fun enabledSources(sources: List<DriverSource>): List<DriverSource> =
-        sources.filter { it.enabled }
+        sources.filter { it.enabled && !retired(it.repo) }
 
     /** Keep the previous page only for sources that failed or were outside this refresh. */
     fun mergeReleases(
@@ -101,9 +107,14 @@ object DriverCatalog {
         requested: Set<String>,
         enabled: Set<String>,
     ): List<DriverRelease> {
-        val retained = previous.filter { it.sourceRepo !in requested || it.sourceRepo in snapshot.failures }
+        val retained = previous.filter { old ->
+            old.sourceRepo !in requested || snapshot.failures[old.sourceRepo]?.let {
+                // A partial verification must not reintroduce a rejected ZIP from a previous refresh.
+                it.message.id != R.string.files_unverified
+            } == true
+        }
         return (snapshot.releases + retained)
-            .filter { it.sourceRepo in enabled }
+            .filter { it.sourceRepo in enabled && !retired(it.sourceRepo) }
             .distinctBy { it.sourceRepo to it.tag }
             .sortedByDescending { it.publishedAt }
     }
@@ -114,8 +125,8 @@ object DriverCatalog {
     }
 
     fun safeFileName(value: String): String = value
-        .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+        .replace(forbidden, "_")
         .trim()
-        .replace(Regex("""[\p{Cc}\p{Cf}]"""), "_")
+        .replace(controls, "_")
         .takeUnless { it.isBlank() || it == "." || it == ".." } ?: "driver.zip"
 }

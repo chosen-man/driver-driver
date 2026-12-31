@@ -1,6 +1,10 @@
 package com.ubercharged.driverdriver
 
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import android.content.Intent
 import android.provider.DocumentsContract
 import android.widget.Toast
@@ -12,6 +16,7 @@ import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalDensity
@@ -23,6 +28,22 @@ import androidx.core.net.toUri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+// Keep a guide that is already open in sync with a card being removed or reinserted.
+// The actual check is repeated on return. A status alone never authorizes an import.
+internal val LocalArchiveChecks = compositionLocalOf<Map<String, FileCheck>> { emptyMap() }
+
+// A size-only scan on resume cannot detect a ZIP replaced with one of the same length.
+// Drop the old inspection when the guide loses focus and check just this file on return.
+@Composable
+internal fun guideInspectionKey(): Int? {
+    val owner = LocalLifecycleOwner.current
+    var generation by remember(owner) { mutableIntStateOf(0) }
+    // A quick app switch can deliver pause and resume between two Compose frames.
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE, owner) { generation++ }
+    val state by owner.lifecycle.currentStateAsState()
+    return generation.takeIf { state == Lifecycle.State.RESUMED }
+}
+
 private val emulators = listOf(
     "Eden" to "dev.eden.eden_emulator",
     "Dolphin" to "org.dolphinemu.dolphinemu",
@@ -31,9 +52,10 @@ private val emulators = listOf(
 )
 
 @Composable
-private fun folderLabel(entry: SavedDriver, file: String): String {
+private fun folderLabel(entry: SavedDriver, check: InstallCheck): String {
+    val file = check.file
     val uri = entry.documentUri?.toUri() ?: return entry.creator
-    if (uri.isDownloadItem() && !entry.relinked) return LocalContext.current.folderDisplayName(DOWNLOADS_LABEL) + " → " + entry.creator
+    if (check.directory != null) return stringResource(R.string.downloads) + " → " + check.directory + " → " + entry.creator
     if (uri.authority == "com.android.externalstorage.documents") {
         val id = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull()
         if (id != null && id.endsWith("/$file")) {
@@ -56,16 +78,22 @@ internal fun InstallDialog(
 ) {
     val context = LocalContext.current
     val fileLabel = stringResource(R.string.driver_file)
-    val result by produceState<InstallCheck?>(null, entry.documentUri, entry.asset.archiveKey, entry.checksum) {
-        value = null
-        value = withContext(Dispatchers.IO) { checkForImport(context, entry) }
+    val problem = LocalArchiveChecks.current[entry.asset.archiveKey]?.takeIf { it.problem }
+    val inspection = guideInspectionKey()
+    val checked = if (problem != null) InstallCheck(entry.asset.name, problem.importMessage)
+    else if (inspection == null) null
+    else key(entry.documentUri, entry.asset.archiveKey, entry.checksum, inspection) {
+        produceState<InstallCheck?>(null) {
+            value = withContext(Dispatchers.IO) { checkForImport(context, entry) }
+        }.value
     }
     val apps by produceState(initialValue = emptyList<Pair<String, Intent>>()) {
         value = withContext(Dispatchers.IO) {
             emulators.mapNotNull { (name, pkg) -> context.packageManager.getLaunchIntentForPackage(pkg)?.let { name to it } }
         }
     }
-    val checked = result
+    // This state and dialog must remain outside the changing wide/compact content slot.
+    var showEden by rememberSaveable(entry.asset.archiveKey) { mutableStateOf(false) }
     Dialog(onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Box(Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp), contentAlignment = Alignment.Center) {
             Card(Modifier.widthIn(max = 810.dp).fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge,
@@ -100,13 +128,15 @@ internal fun InstallDialog(
                         }
                         checked.issue != null -> Column {
                             Text(stringResource(checked.issue), color = Warning)
-                            if (checked.issue != R.string.raw_import && checked.issue != R.string.newer_android) Text(stringResource(R.string.review_or_replace))
+                            if (checked.issue !in setOf(R.string.raw_import, R.string.newer_android,
+                                    R.string.eden_page_size, R.string.storage_disconnected))
+                                Text(stringResource(R.string.review_or_replace))
                             if (onAnother != null) ToolButton(stringResource(R.string.try_another_driver), Icons.Outlined.Refresh, action = onAnother)
                         }
                         else -> {
                             val wide = maxWidth >= 626.dp * LocalDensity.current.fontScale
                             val location = @Composable {
-                                Text(folderLabel(entry, checked.file), color = Accent, style = type.labelLarge)
+                                Text(folderLabel(entry, checked), color = Accent, style = type.labelLarge)
                                 Text(checked.file, style = type.titleMedium)
                                 if (entry.fromBackup) Text(stringResource(R.string.backup_confirm),
                                     color = Muted, style = type.bodySmall)
@@ -125,6 +155,8 @@ internal fun InstallDialog(
                                     }
                                     if (onNotes != null) ToolButton(stringResource(R.string.log_test), Icons.Outlined.EditNote, action = onNotes)
                                 }
+                                if (edenProfilesAvailable && onSkip == null && edenLocalFile(entry))
+                                    EdenButton(compact = true) { showEden = true }
                                 if (apps.isNotEmpty()) {
                                     HorizontalDivider(color = Line)
                                     Text(stringResource(R.string.open_emulator), style = type.titleMedium)
@@ -153,6 +185,7 @@ internal fun InstallDialog(
             }
         }
     }
+    if (edenProfilesAvailable && showEden) EdenDialog(entry, close = { showEden = false })
 }
 
 @Composable
@@ -164,9 +197,10 @@ private fun GuideLine(title: String, body: String) {
 }
 
 @Composable
-internal fun SimpleHelp(dismiss: () -> Unit, replay: () -> Unit) {
+internal fun SimpleHelp(dismiss: () -> Unit, replay: () -> Unit, report: () -> Unit) {
     AlertDialog(onDismissRequest = dismiss, title = { Text(stringResource(R.string.driver_basics)) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            ReportButton(report)
             GuideLine(stringResource(R.string.need_driver), stringResource(R.string.already_driver))
             GuideLine(stringResource(R.string.simple_selects), stringResource(R.string.simple_selection_method))
             GuideLine(stringResource(R.string.how_install), stringResource(R.string.simple_install))

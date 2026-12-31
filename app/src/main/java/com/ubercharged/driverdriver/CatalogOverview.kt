@@ -12,11 +12,13 @@ import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -29,11 +31,11 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Date
 
-internal fun lastCheckedTime(value: String?): String? = runCatching {
+internal fun lastCheckedTime(value: String?, locale: java.util.Locale = java.util.Locale.getDefault()): String? = runCatching {
     val instant = Instant.parse(value)
     val today = instant.atZone(ZoneId.systemDefault()).toLocalDate() == LocalDate.now()
-    val format = if (today) DateFormat.getTimeInstance(DateFormat.SHORT)
-        else DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+    val format = if (today) DateFormat.getTimeInstance(DateFormat.SHORT, locale)
+        else DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, locale)
     format.format(Date.from(instant))
 }.getOrNull()
 
@@ -43,11 +45,14 @@ internal fun DeviceOverview(
     creatorCount: Int, onChoose: () -> Unit, onRefresh: () -> Unit, onDetails: () -> Unit,
 ) {
     val checking = state.loadingState == LoadingState.LOADING || state.loadingState == LoadingState.IDLE
-    val lastCheck = lastCheckedTime(state.lastChecked)
+    val locale = LocalConfiguration.current.locales[0]
+    val lastCheck = remember(state.lastChecked, locale) { lastCheckedTime(state.lastChecked, locale) }
     val failed = state.loadingState == LoadingState.ERROR || state.sourceErrors.isNotEmpty()
     val refreshed = when {
         creatorCount == 0 && !checking -> stringResource(R.string.choose_creators)
-        checking -> stringResource(R.string.checking_github)
+        checking -> stringResource(R.string.reading_releases)
+        state.loadingState == LoadingState.READY && state.sourceErrors.size in 1 until creatorCount ->
+            stringResource(R.string.checked_partial, creatorCount - state.sourceErrors.size, creatorCount)
         failed -> state.sourceErrors.commonQuota()?.text() ?: stringResource(R.string.stale_overview)
         lastCheck == null -> stringResource(R.string.pending_check)
         else -> stringResource(R.string.checked_at, lastCheck)
@@ -94,6 +99,7 @@ internal fun DeviceOverview(
                 Column(Modifier.weight(1f)) {
                     if (wide) Text(stringResource(R.string.folder), style = type.bodySmall, color = Muted)
                     Text(label, color = color, style = type.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (reconnect) state.destinationProblem?.let { Text(it.text(), color = Warning, style = type.bodySmall) }
                 }
                 Icon(Icons.Outlined.ChevronRight, null, Modifier.size(18.dp), tint = Muted)
             }
@@ -117,6 +123,60 @@ internal fun DeviceOverview(
 }
 
 @Composable
+internal fun CatalogIssues(
+    state: DriverUiState, signingIn: Boolean, onSignIn: () -> Unit,
+    retry: (Set<String>?) -> Unit, report: () -> Unit,
+) {
+    val errors = state.sourceErrors
+    val enabled = state.loadingState != LoadingState.LOADING
+    val global = errors.isEmpty() || state.loadingState == LoadingState.ERROR
+    val quota = if (global) null else errors.commonQuota()
+    var expanded by rememberSaveable(errors.keys) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().background(AccentDim, MaterialTheme.shapes.medium).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (global) {
+            Text(stringResource(R.string.check_creators_failed), style = type.titleSmall, color = OnSurface)
+            Text(stringResource(R.string.check_connection), style = type.bodySmall, color = Muted)
+        } else {
+            val affected = if (errors.size <= 2) errors.keys.joinToString { repo ->
+                state.sources.firstOrNull { it.repo == repo }?.takeUnless { it.custom }?.displayName
+                    ?: DriverCatalog.displayRepo(repo)
+            } else stringResource(R.string.affected_creators, errors.size)
+            val reason = errors.values.map { it.message }.distinct().singleOrNull()
+            if (reason == null) Text(stringResource(R.string.refresh_failures, affected),
+                style = type.bodyMedium, color = OnSurface)
+            else {
+                Text(affected, style = type.titleSmall, color = OnSurface)
+                Text(reason.text(), style = type.bodyMedium, color = OnSurface)
+                if (reason.id != R.string.files_unverified && state.releases.any { it.sourceRepo in errors }) {
+                    Text(stringResource(R.string.stale_overview), style = type.bodySmall, color = Muted)
+                }
+            }
+            if (quota != null && state.githubUser == null) {
+                Text(stringResource(R.string.signin_benefit), style = type.bodySmall, color = Muted)
+            }
+            if (expanded && quota == null) errors.forEach { (repo, failure) ->
+                Text(DriverCatalog.displayRepo(repo) + " · " + failure.message.text(), style = type.bodySmall, color = OnSurface)
+            }
+        }
+        FlowRow {
+            TextButton(onClick = { retry(if (global) null else errors.keys) }, enabled = enabled,
+                modifier = Modifier.focusOutline()) { Text(stringResource(R.string.try_again)) }
+            if (!global && quota == null && errors.size > 1) {
+                TextButton(onClick = { expanded = !expanded }, modifier = Modifier.focusOutline()) {
+                    Text(stringResource(if (expanded) R.string.hide_details else R.string.details))
+                }
+            } else if (quota != null && state.githubUser == null) {
+                TextButton(onClick = onSignIn, modifier = Modifier.focusOutline()) {
+                    Text(stringResource(if (signingIn) R.string.view_code else R.string.github_signin))
+                }
+            }
+            ReportButton(report)
+        }
+    }
+}
+
+@Composable
 internal fun DeviceDetails(
     detected: DeviceProfile, profile: DeviceProfile, state: DriverUiState,
 ) {
@@ -135,7 +195,7 @@ internal fun DeviceDetails(
     HorizontalDivider(color = Line)
     Text(stringResource(R.string.app_saves_archives),
         color = Muted, style = type.bodyMedium)
-    lastCheckedTime(state.lastChecked)?.let { Text(stringResource(R.string.last_complete, it), color = Muted, style = type.bodySmall) }
+    lastCheckedTime(state.lastChecked, LocalConfiguration.current.locales[0])?.let { Text(stringResource(R.string.last_complete, it), color = Muted, style = type.bodySmall) }
 }
 
 @Composable
@@ -150,7 +210,7 @@ internal fun ArchiveDialog(
     }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(asset.name, color = OnSurface, style = type.titleMedium)
-            Text(listOfNotNull(assessment.repo, formatBytes(asset.sizeBytes)).joinToString(" · "), color = Muted, style = type.bodySmall)
+            Text(listOfNotNull(assessment.repo?.let(DriverCatalog::displayRepo), formatBytes(asset.sizeBytes)).joinToString(" · "), color = Muted, style = type.bodySmall)
             HorizontalDivider(color = Line)
             if (assessment.blocked != null) Text(assessment.blocked.text(), color = Warning)
             else {
@@ -159,9 +219,10 @@ internal fun ArchiveDialog(
                 Text(assessment.checksum.text(), style = type.bodyMedium, color = Muted)
                 if (destination != null) Text("$destination → ${request.entry.creator}", style = type.labelLarge, color = Accent)
             }
-            val url = request.release?.htmlUrl?.takeIf { it.startsWith("https://github.com/") }
+            val gitLab = assessment.repo == DriverCatalog.DROID || DriverCatalog.retired(assessment.repo)
+            val url = if (gitLab) DroidDeckFeed.PAGE else request.release?.htmlUrl?.takeIf { it.startsWith("https://github.com/") }
                 ?: assessment.repo?.let { "https://github.com/$it/releases" }
-            if (url != null) ToolButton(stringResource(R.string.view_github), Icons.AutoMirrored.Outlined.OpenInNew) { context.openWebLink(url) }
+            if (url != null) ToolButton(stringResource(if (gitLab) R.string.creator_releases else R.string.view_github), Icons.AutoMirrored.Outlined.OpenInNew) { context.openWebLink(url) }
         }
     }, confirmButton = {
         if (assessment.blocked == null) Button(onClick = if (destination == null) choose else confirm,

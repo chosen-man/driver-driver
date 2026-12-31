@@ -4,7 +4,7 @@
 
 Cari driver GPU untuk emulator, ikuti kreatornya di GitHub, dan catat versi yang cocok untuk tiap game. Kamu bisa pakai aplikasi ini di ponsel, tablet, konsol genggam, atau Android TV dengan emulator yang mendukung driver khusus.
 
-**[Unduh APK terbaru](https://github.com/chosen-man/driver-driver/releases/latest)** · [GitHub](../../README.md) · [v0.9.4](https://github.com/chosen-man/driver-driver/releases/tag/v0.9.4)
+**[Unduh APK terbaru](https://github.com/chosen-man/driver-driver/releases/latest)** · [GitHub](../../README.md) · [v0.9.5](https://github.com/chosen-man/driver-driver/releases/tag/v0.9.5)
 
 > APK digunakan untuk menginstal Driver Driver. File ZIP atau ADPKG yang kamu pilih di emulator berisi driver.
 
@@ -41,5 +41,13 @@ Kalau hasilnya lebih buruk, tutup game, pilih **Sistem**, **Default**, atau driv
 ## Ikuti pembaruan dari kreator
 
 Di mode <strong>Lanjutan</strong>, selesaikan panduan atau ketuk <strong>Lewati</strong>. Buka <strong>Driver → Kreator → Tambah</strong> dan ketuk <strong>Lanjutkan</strong> jika muncul. Tempel tautan repositori publik GitHub atau ketik `pemilik/repositori`, lalu ketuk <strong>Tambah sumber</strong>. Cari file driver di bagian **Releases**. Lewati arsip kode sumber yang dibuat otomatis oleh GitHub.
+
+## [Eden Autopilot (beta)](../eden-preview.md)
+
+<strong>Lanjutan → Game → Eden Autopilot (beta)</strong>
+
+Fitur opsional ini memerlukan Android 11 atau yang lebih baru dan Eden 0.2.1 versi standar untuk Android. Dengan izin Anda, Driver Driver memeriksa dan menyalin berkas ZIP driver. Anda sendiri yang memilih driver untuk setiap game di Eden. Jika ada masalah, ketuk ikon serangga.
+
+<img src="images/id-autopilot.png" alt="Eden Autopilot (beta) · Coba Autopilot · Nanti saja · Laporkan masalah" width="710">
 
 **[Laporkan masalah](https://github.com/chosen-man/driver-driver/issues/new)** · Sertakan GPU, versi Android, emulator, game, dan nama file driver. Jangan sertakan kode masuk, data pribadi, atau file pribadi.

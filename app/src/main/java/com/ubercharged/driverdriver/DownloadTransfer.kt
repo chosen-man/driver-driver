@@ -24,6 +24,7 @@ object DownloadTransfer {
             if (cancelled()) throw InterruptedIOException("Download cancelled")
             val read = input.read(buffer)
             if (read < 0) break
+            if (read == 0) throw java.io.IOException("No progress reading stream")
             if (cancelled()) throw InterruptedIOException("Download cancelled")
             if (read > expected - total) fail(msg(R.string.exceeds_size))
             output.write(buffer, 0, read)

@@ -35,7 +35,7 @@ class AppUpdates(private val app: DriverDriverApp) {
     private val prefs = app.getSharedPreferences("app_updates", Context.MODE_PRIVATE)
     private val manager = app.getSystemService(NotificationManager::class.java)
     private val current = MutableStateFlow(AppUpdateState(
-        automatic = prefs.getBoolean("automatic", true),
+        automatic = !BuildConfig.IS_PREVIEW_BUILD && prefs.getBoolean("automatic", true),
         available = AppRelease.parse(prefs.getString("latest", null))?.takeIf { it.newerThan(BuildConfig.VERSION_NAME) },
         checkedAt = prefs.getLong("checked", 0),
         dismissed = prefs.getString("dismissed", null),
@@ -76,6 +76,7 @@ class AppUpdates(private val app: DriverDriverApp) {
     }
 
     suspend fun check(manual: Boolean = false) = withContext(Dispatchers.Main.immediate) {
+        if (BuildConfig.IS_PREVIEW_BUILD) return@withContext
         val before = state.value
         if (before.checking) return@withContext
         if (!manual && !before.due(System.currentTimeMillis(), prefs.getLong("attempt", 0))) {

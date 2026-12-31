@@ -49,6 +49,14 @@ object DeviceAdvisor {
     private val armTarget = Regex("""(?i)(?<![a-z])(?:mali|immortalis|panvk|panfrost)(?![a-z])""")
     private val qualcommTarget = Regex("""(?i)(?<![a-z])(?:turnip|adreno|qualcomm)(?![a-z])""")
 
+    // Community labels are untrusted descriptions. Use explicit vendor names to rule
+    // out impossible combinations, never to positively identify a matching archive.
+    internal fun conflictsWithGpu(driver: String, profile: DeviceProfile): Boolean {
+        if (driver.length !in 1..600) return false
+        return (profile.otherGpu && qualcommTarget.containsMatchIn(driver)) ||
+            ((profile.adrenoGeneration != null || profile.otherGpu && !profile.mali) && armTarget.containsMatchIn(driver))
+    }
+
     fun advice(release: DriverRelease, asset: DriverAsset, profile: DeviceProfile): Advice {
         val name = asset.name
         val title = "${release.title} ${release.tag}"
@@ -71,7 +79,7 @@ object DeviceAdvisor {
         }
         // The standard DroidDeck ZIP contains nested Android and Linux drivers.
         // Only the separate Emu archive has an AdrenoTools manifest at the root.
-        if (release.sourceRepo.equals(DriverCatalog.DROID, true)) {
+        if (DriverCatalog.isDroidDeck(release.sourceRepo)) {
             return if (droidDeckEmulator.matches(name)) {
                 Advice(Match.UNKNOWN, msg(R.string.emulator_package))
             } else Advice(Match.OTHER, msg(R.string.droiddeck_nested))
@@ -227,10 +235,14 @@ object DeviceAdvisor {
             val suggested = supported && (match == Match.EXACT || match == Match.FAMILY || match == Match.UNIVERSAL)
         }
 
+        // A newer visible release or the stable filter can make a whole row unnecessary.
+        // Resolve each row once, after those checks, so later searches can still use it.
         private val rows = releases.map { release ->
-            release to release.assets.map { file ->
-                File(file, match(release, file, profile),
-                    DownloadPolicy.requirement(release.sourceRepo, file.name)?.met(sdk, hasArm64) != false)
+            release to lazy {
+                release.assets.map { file ->
+                    File(file, match(release, file, profile),
+                        DownloadPolicy.requirement(release.sourceRepo, file.name)?.met(sdk, hasArm64) != false)
+                }
             }
         }
 
@@ -245,7 +257,7 @@ object DeviceAdvisor {
                 if (stable && release.prerelease || latest && release.sourceRepo in shown) continue
                 val all = query.isEmpty() || release.title.contains(query, true) || release.sourceName.contains(query, true) ||
                     release.tag.contains(query, true) || release.sourceRepo.contains(query, true)
-                val visible = files.filter { file ->
+                val visible = files.value.filter { file ->
                     file.match != Match.OTHER && (filter == null || filter == file.match) &&
                         (!recommended || file.match != Match.MISMATCH && file.supported) &&
                         (all || file.asset.name.contains(query, true)) &&

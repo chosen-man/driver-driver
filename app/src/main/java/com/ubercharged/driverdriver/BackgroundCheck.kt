@@ -10,8 +10,11 @@ import java.util.Date
 
 internal enum class BackgroundIssue(@StringRes val label: Int) {
     FOLDER(R.string.cannot_open_download),
+    FULL(R.string.storage_full),
+    READ_ONLY(R.string.storage_read_only),
+    UNAVAILABLE(R.string.storage_unavailable),
     LIBRARY(R.string.restore_before),
-    NETWORK(R.string.github_connection),
+    NETWORK(R.string.network_unavailable),
     OTHER(R.string.background_error),
 }
 
@@ -41,7 +44,7 @@ internal data class BackgroundCheck(
                     Instant.parse(obj.getString("at")),
                     obj.getInt("count").also { require(it >= 0) },
                     obj.getInt("review").also { require(it >= 0) },
-                    List(repos.length()) { repos.getString(it) }.filter(DriverCatalog::isValidRepo),
+                    List(repos.length()) { repos.getString(it) }.filter { !DriverCatalog.retired(it) && (DriverCatalog.isValidRepo(it) || it == DriverCatalog.DROID) },
                     BackgroundIssue.entries.find { it.name == obj.optString("failure") },
                 )
             }
@@ -50,7 +53,7 @@ internal data class BackgroundCheck(
             }
             old.matchEntire(value)?.destructured?.let { (date, count, review, failed) ->
                 BackgroundCheck(null, count.toInt(), review.ifBlank { "0" }.toInt(),
-                    failed.split(", ").filter(DriverCatalog::isValidRepo), legacyDate = date)
+                    failed.split(", ").filter { !DriverCatalog.retired(it) && (DriverCatalog.isValidRepo(it) || it == DriverCatalog.DROID) }, legacyDate = date)
             }
         }.getOrNull()
     }
@@ -69,7 +72,7 @@ internal fun Context.downloadSummary(value: String?): String {
     return buildList {
         add(getString(R.string.background_done, time, check.count))
         if (check.review > 0) add(getString(R.string.background_review, check.review))
-        if (check.failed.isNotEmpty()) add(getString(R.string.background_failures, check.failed.joinToString()))
+        if (check.failed.isNotEmpty()) add(getString(R.string.background_failures, check.failed.joinToString(transform = DriverCatalog::displayRepo)))
         check.failure?.let { add(getString(it.label)) }
     }.joinToString("\n")
 }

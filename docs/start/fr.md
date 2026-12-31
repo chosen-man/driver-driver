@@ -4,7 +4,7 @@
 
 Trouve des pilotes graphiques pour ton émulateur, suis les créateurs sur GitHub et note la version qui fonctionne pour chaque jeu. L’appli s’utilise sur téléphone, tablette, console portable ou Android TV avec un émulateur compatible.
 
-**[Télécharger le dernier APK](https://github.com/chosen-man/driver-driver/releases/latest)** · [GitHub](../../README.md) · [v0.9.4](https://github.com/chosen-man/driver-driver/releases/tag/v0.9.4)
+**[Télécharger le dernier APK](https://github.com/chosen-man/driver-driver/releases/latest)** · [GitHub](../../README.md) · [v0.9.5](https://github.com/chosen-man/driver-driver/releases/tag/v0.9.5)
 
 > L’APK installe Driver Driver. Le ZIP ou l’ADPKG est le fichier à sélectionner dans ton émulateur.
 
@@ -41,5 +41,13 @@ Si le résultat est moins bon, ferme le jeu, sélectionne **Système**, **Par d�
 ## Suivre un créateur
 
 En mode <strong>Avancé</strong>, termine le guide ou appuie sur <strong>Passer</strong>. Ouvre <strong>Pilotes → Créateurs → Ajouter</strong> et appuie sur <strong>Continuer</strong> si le bouton apparaît. Colle l’adresse du dépôt GitHub public ou saisis `auteur/dépôt`, puis appuie sur <strong>Ajouter la source</strong>. Cherche les pilotes dans **Releases**. Évite les archives du code source générées par GitHub.
+
+## [Eden Autopilot (bêta)](../eden-preview.md)
+
+<strong>Avancé → Jeux → Eden Autopilot (bêta)</strong>
+
+Cette fonction facultative nécessite Android 11 ou une version ultérieure et la version standard d’Eden 0.2.1 pour Android. Avec votre accord, Driver Driver vérifie et copie le fichier ZIP du pilote. Vous choisissez le pilote de chaque jeu dans Eden. En cas de problème, touchez l’icône en forme d’insecte.
+
+<img src="images/fr-autopilot.png" alt="Eden Autopilot (bêta) · Essayer Autopilot · Plus tard · Signaler un problème" width="710">
 
 **[Signaler un problème](https://github.com/chosen-man/driver-driver/issues/new)** · Précise le GPU, la version d’Android, l’émulateur, le jeu et le nom du fichier. Garde tes codes, données personnelles et fichiers privés pour toi.

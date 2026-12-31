@@ -12,4 +12,7 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
-      - run: bash gradlew testDebugUnitTest assembleDebug assembleRelease lintRelease --no-daemon
+      - name: Check regular app
+        run: bash gradlew testDebugUnitTest assembleDebug assembleDebugAndroidTest assembleRelease lintRelease --no-daemon
+      - name: Check the isolated preview app
+        run: bash gradlew -PDRIVER_DRIVER_PREVIEW=true testDebugUnitTest assembleDebug assembleDebugAndroidTest --no-daemon

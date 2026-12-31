@@ -13,6 +13,7 @@ import androidx.documentfile.provider.DocumentFile
 import androidx.annotation.RequiresApi
 import androidx.core.net.toUri
 
+internal val downloadsDirectory = if (BuildConfig.IS_PREVIEW_BUILD) "Driver Driver Preview" else "Driver Driver"
 internal const val DOWNLOADS_LABEL = "Downloads → Driver Driver"
 
 @RequiresApi(29)
@@ -26,21 +27,29 @@ internal fun Uri.isDownloadItem(): Boolean =
         id > 0 && this == ContentUris.withAppendedId(downloadsFolder(), id)
     } == true
 
-internal fun downloadsPath(creator: String) =
-    "${Environment.DIRECTORY_DOWNLOADS}/Driver Driver/${DriverCatalog.safeFileName(creator)}/"
+internal fun downloadsPath(creator: String, directory: String = downloadsDirectory) =
+    "${Environment.DIRECTORY_DOWNLOADS}/$directory/${DriverCatalog.safeFileName(creator)}/"
 
 internal data class FileInfo(val name: String, val size: Long?)
 
 // OpenableColumns works for both DocumentsProvider and MediaStore. Some cloud
 // providers don't return a size, in which case verify the bytes while reading.
-internal fun Context.fileInfo(uri: Uri): FileInfo? = contentResolver.query(uri,
-    arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use {
-    if (!it.moveToFirst()) null else FileInfo(it.getString(0).orEmpty(), if (it.isNull(1)) null else it.getLong(1))
+internal fun Context.fileInfo(uri: Uri): FileInfo? {
+    val cursor = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
+        ?: fail(msg(R.string.unreadable_file))
+    return cursor.use {
+        // An empty result means missing. A null cursor means the provider could not answer.
+        if (!it.moveToFirst()) return null
+        val name = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+        val size = it.getColumnIndex(OpenableColumns.SIZE)
+        FileInfo(if (name < 0) "" else it.getString(name).orEmpty(),
+            if (size < 0 || it.isNull(size)) null else it.getLong(size).takeIf { length -> length >= 0 })
+    }
 }
 
 /** Only files owned by this installation under the selected creator directory. */
 @RequiresApi(29)
-internal class DownloadsDirectory(private val context: Context, creator: String) {
+internal class DownloadsDirectory(private val context: Context, private val creator: String) {
     private val resolver = context.contentResolver
     private val path = downloadsPath(creator)
     private val root = downloadsFolder()
@@ -70,14 +79,29 @@ internal class DownloadsDirectory(private val context: Context, creator: String)
         }, null, null) != 1) fail(msg(R.string.downloads_publish_failed))
     }
 
+    // A 0.9.4 preview may own files in the regular directory. Check that individual ID only.
+    // Never enumerate or reuse the old directory for new downloads.
+    fun directoryFor(uri: Uri): String? {
+        if (!uri.isDownloadItem()) return null
+        return resolver.query(uri, columns, null, null, null)?.use {
+            if (!it.moveToFirst() || it.getString(3) != context.packageName || it.getInt(4) != 0) return@use null
+            when (it.getString(2)) {
+                path -> downloadsDirectory
+                downloadsPath(creator, "Driver Driver") -> if (BuildConfig.IS_PREVIEW_BUILD) "Driver Driver" else null
+                else -> null
+            }
+        }
+    }
+
     fun delete(entry: SavedDriver): Boolean {
         val uri = requireNotNull(entry.documentUri).toUri()
         check(uri.isDownloadItem() && !entry.relinked && !entry.pinned && entry.checksum != null)
         val info = context.fileInfo(uri) ?: fail(msg(R.string.downloads_missing))
-        if (files()[info.name] != uri || !validArchiveName(info.name, entry.asset) ||
+        val directory = directoryFor(uri) ?: fail(msg(R.string.file_protected))
+        if (entry.creator != creator || !validArchiveName(info.name, entry.asset) ||
             !checkArchive(context, entry).verified()) fail(msg(R.string.file_protected))
         return resolver.delete(uri, "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.DISPLAY_NAME} = ?",
-            arrayOf(path, info.name)) == 1
+            arrayOf(downloadsPath(creator, directory), info.name)) == 1
     }
 }
 

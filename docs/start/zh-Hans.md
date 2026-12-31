@@ -4,7 +4,7 @@
 
 查找模拟器可用的 GPU 驱动，关注 GitHub 上的开发者，记下每款游戏适合的驱动版本。只要模拟器支持导入驱动，就可以在手机、平板、安卓掌机或 Android TV 上使用。
 
-**[下载最新版 APK](https://github.com/chosen-man/driver-driver/releases/latest)** · [GitHub](../../README.md) · [v0.9.4](https://github.com/chosen-man/driver-driver/releases/tag/v0.9.4)
+**[下载最新版 APK](https://github.com/chosen-man/driver-driver/releases/latest)** · [GitHub](../../README.md) · [v0.9.5](https://github.com/chosen-man/driver-driver/releases/tag/v0.9.5)
 
 > APK 用来安装 Driver Driver，ZIP 或 ADPKG 才是要在模拟器里选择的驱动文件。
 
@@ -41,5 +41,13 @@
 ## 关注驱动开发者
 
 在 <strong>高级</strong> 模式中完成引导或点 <strong>跳过</strong>。打开 <strong>驱动 → 开发者 → 自行添加</strong>，如果出现说明，点 <strong>继续</strong>。粘贴 GitHub 公开仓库的链接，或输入 `用户名/仓库名`，然后点 <strong>添加来源</strong>。请在 **Releases** 中查找驱动文件，避开 GitHub 自动生成的源代码压缩包。
+
+## [Eden Autopilot（测试版）](../eden-preview.md)
+
+<strong>高级 → 游戏 → Eden Autopilot（测试版）</strong>
+
+这是一项可选功能，需要 Android 11 或更高版本和安卓版 Eden 0.2.1 标准版。经你允许，Driver Driver 会校验并复制驱动 ZIP 文件。请在 Eden 中为每款游戏选择驱动。遇到问题时，点按小虫图标即可反馈。
+
+<img src="images/zh-Hans-autopilot.png" alt="Eden Autopilot（测试版） · 试用 Autopilot · 暂不使用 · 反馈问题" width="710">
 
 **[反馈问题](https://github.com/chosen-man/driver-driver/issues/new)** · 请提供 GPU 型号、Android 版本、模拟器、游戏名称和驱动文件名。请勿附上验证码、个人信息或私人文件。

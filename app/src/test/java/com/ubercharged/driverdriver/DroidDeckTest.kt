@@ -15,14 +15,28 @@ class DroidDeckTest {
         "", "", false, listOf(bundle, emulator)
     )
 
-    @Test fun optInSourcePreservesExistingWinNativeDefaultsOnlyOnUpgrade() {
+    @Test fun retiredSourcesNeverReturnOnUpgradeOrFromStaleData() {
         val fresh = DriverCatalog.defaultRepos(null)
         assertFalse(archived in fresh)
         assertFalse(DriverCatalog.DROID in fresh)
         assertEquals(fresh, DriverCatalog.defaultRepos(DriverCatalog.curated.map { it.repo }.toSet()))
-        assertEquals(fresh + archived, DriverCatalog.defaultRepos(setOf(archived)))
-        assertTrue(DriverCatalog.extra.any { it.repo == "Droid-Deck/Drivers" })
-        assertTrue(DriverCatalog.curated.any { it.repo == archived })
+        assertEquals(fresh, DriverCatalog.defaultRepos(setOf(archived)))
+        val gone = listOf(archived, "droid-DECK/Drivers", "DROID-deck/Drivers-CI", "winnative-emu/drivers")
+        for (id in gone) {
+            assertFalse(DriverCatalog.curated.any { it.repo.equals(id, true) })
+            val mixed = setOf(id, "me/Drivers", DriverCatalog.MESA_LIBRARY)
+            assertEquals(mixed - id, DriverCatalog.active(mixed))
+            assertTrue(DriverCatalog.enabledSources(listOf(DriverSource(id, "old"))).isEmpty())
+            val old = release.copy(sourceRepo = id)
+            assertTrue(DriverCatalog.mergeReleases(listOf(old), CatalogSnapshot(releases = listOf(old)),
+                emptySet(), mixed).isEmpty())
+            val file = emulator.copy(downloadUrl = "https://github.com/$id/releases/download/v1/a.zip",
+                sha256 = "a".repeat(64), name = "android-A740.zip")
+            assertFalse(DownloadPolicy.automatic(old, file, DeviceAdvisor.Match.EXACT, 35))
+            assertEquals(id, file.repository())
+        }
+        assertEquals(1, DriverCatalog.extra.count { it.repo == DriverCatalog.DROID })
+        assertTrue(DriverCatalog.isManual(DriverCatalog.DROID))
         assertFalse(DriverCatalog.recommended(rp6).any { it.repo in setOf(archived, DriverCatalog.DROID) })
     }
 

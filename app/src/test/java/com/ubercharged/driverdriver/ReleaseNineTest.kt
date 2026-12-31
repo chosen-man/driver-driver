@@ -66,4 +66,13 @@ class ReleaseNineTest {
         assertTrue(workingSetups(listOf(oldFile),"Game 2","Adreno 740").isEmpty())
         assertTrue(workingSetups(listOf(oldFile),"Game","Adreno 830").isEmpty())
     }
+
+    @Test fun contradictoryOrMalformedReportNeverMatchesEvenIfOnlyOneFileIsLoaded() {
+        listOf("[One]|||other.zip|||" + file.name, "[One|||" + file.name,
+            "[]|||" + file.name, "[One][Other]|||" + file.name,
+            file.name + "|||later", "http://example.com/|||" + file.name).forEach {
+            assertTrue(it, EmuReadyClient.matchingAssets(it, listOf(r)).isEmpty())
+        }
+        assertTrue(EmuReadyClient.matchingAssets(file.name, listOf(r.copy(sourceRepo = "WinNative-Emu/Drivers"))).isEmpty())
+    }
 }

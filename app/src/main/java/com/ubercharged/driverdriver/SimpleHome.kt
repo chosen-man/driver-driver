@@ -53,6 +53,7 @@ internal fun SimpleHome(
     observersReady: Boolean,
     onFolder: () -> Unit,
     onRefresh: () -> Unit,
+    onReport: () -> Unit,
     onDownload: (SimplePick) -> Unit,
     onSettings: () -> Unit,
     onDetails: (DriverRelease) -> Unit,
@@ -221,7 +222,7 @@ internal fun SimpleHome(
                             ToolButton(stringResource(R.string.change_folder), Icons.Outlined.FolderOpen, action = onFolder)
                         } else Text(stringResource(R.string.wait_for_files), color = Muted)
                     }
-                    step == 1 -> FolderPrompt(onFolder, guided = live != null, reconnect = folder != null)
+                    step == 1 -> FolderPrompt(onFolder, guided = live != null, reconnect = folder != null, state.destinationProblem)
                     pick == null -> {
                         val failed = state.sourceErrors.isNotEmpty() || state.loadingState == LoadingState.ERROR
                         Text(if (failed) stringResource(R.string.check_creators_failed) else stringResource(R.string.no_match), style = type.titleLarge, color = OnSurface)
@@ -234,6 +235,7 @@ internal fun SimpleHome(
                         if (live != null) PrimaryAction(stringResource(R.string.check_again), Icons.Outlined.Replay, action = live.retry)
                         else if (skipped.isNotEmpty()) PrimaryAction(stringResource(R.string.start_over), Icons.Outlined.Replay) { skipped = emptyList() }
                         else if (failed) PrimaryAction(stringResource(R.string.try_again), Icons.Outlined.Refresh, action = onRefresh)
+                        if (failed) ReportButton(onReport)
                         ToolButton(stringResource(R.string.open_settings), Icons.Outlined.Settings, action = onSettings)
                     }
                     else -> {
@@ -301,9 +303,9 @@ internal fun SimpleHome(
 }
 
 @Composable
-private fun FolderPrompt(onFolder: () -> Unit, guided: Boolean, reconnect: Boolean) {
+private fun FolderPrompt(onFolder: () -> Unit, guided: Boolean, reconnect: Boolean, problem: UiMessage?) {
     Text(if (reconnect) stringResource(R.string.reconnect_folder) else stringResource(R.string.where_save), style = type.headlineSmall, color = OnSurface)
-    Text(if (reconnect) stringResource(R.string.previous_folder_failed)
+    Text(if (reconnect) problem?.text() ?: stringResource(R.string.previous_folder_failed)
         else if (android.os.Build.VERSION.SDK_INT >= 29) stringResource(R.string.choose_downloads)
         else stringResource(R.string.create_documents),
         style = type.bodyLarge, color = Muted)

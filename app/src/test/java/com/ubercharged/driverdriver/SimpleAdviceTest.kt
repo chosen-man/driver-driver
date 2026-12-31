@@ -139,7 +139,7 @@ class SimpleAdviceTest {
         assertNull(resume(entry = saved.copy(verdict = DriverVerdict.ISSUES)))
         assertNull(resume(entry = saved.copy(removedByUser = true)))
         assertNull(resume(entry = saved.copy(fromBackup = true)))
-        for (bad in listOf(null, FileCheck.NO_HASH, FileCheck.CHANGED, FileCheck.MISSING, FileCheck.UNREADABLE)) {
+        for (bad in listOf(null, FileCheck.NO_HASH, FileCheck.CHANGED, FileCheck.MISSING, FileCheck.UNREADABLE, FileCheck.DISCONNECTED)) {
             assertNull(resume(health = bad))
         }
         assertNull(resume(device = duo))

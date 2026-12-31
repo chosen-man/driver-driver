@@ -37,7 +37,7 @@ internal enum class SettingsPage(@androidx.annotation.StringRes val title: Int, 
 
 @Composable
 internal fun SettingsPages(
-    close: () -> Unit,
+    close: () -> Unit, report: () -> Unit,
     body: @Composable (SettingsPage) -> Unit,
 ) {
     var page by rememberSaveable { mutableStateOf(SettingsPage.LOOK) }
@@ -61,6 +61,10 @@ internal fun SettingsPages(
             Row(Modifier.fillMaxWidth().heightIn(min = if (short) 52.dp else 64.dp)
                 .padding(start = 20.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.settings), Modifier.weight(1f), style = type.headlineSmall, color = OnSurface)
+                if (width > 490.dp * density.fontScale) ReportButton(report)
+                else IconButton(onClick = report, modifier = Modifier.focusOutline()) {
+                    Icon(Icons.Outlined.BugReport, stringResource(R.string.report_problem), tint = Accent)
+                }
                 TextButton(onClick = close, modifier = Modifier.focusOutline()) { Text(stringResource(R.string.done)) }
             }
             HorizontalDivider(color = Line)

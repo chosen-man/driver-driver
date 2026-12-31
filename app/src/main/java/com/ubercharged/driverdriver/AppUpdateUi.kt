@@ -75,6 +75,11 @@ internal fun AppUpdateBanner(updates: AppUpdates) {
 
 @Composable
 internal fun AppUpdateSettings(updates: AppUpdates, requestNotifications: () -> Unit) {
+    if (BuildConfig.IS_PREVIEW_BUILD) {
+        Text("Driver Driver Preview • " + BuildConfig.VERSION_NAME, style = type.titleMedium)
+        Text(stringResource(R.string.eden_preview_updates), style = type.bodyMedium)
+        return
+    }
     val state by updates.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme

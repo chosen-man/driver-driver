@@ -33,6 +33,8 @@ data class DriverRelease(
     val assets: List<DriverAsset>,
     val notes: String = "",
     val originalAssetCount: Int = assets.size,
+    // Live evidence for notifications only. Never restored from a cached or imported row.
+    internal val newestOnPartialPage: Boolean = false,
 )
 
 data class CatalogSnapshot(
@@ -60,6 +62,7 @@ data class DriverUiState(
     val sources: List<DriverSource> = emptyList(),
     val releases: List<DriverRelease> = emptyList(),
     val destinationName: String? = null,
+    val destinationProblem: UiMessage? = null,
     val autoUpdate: Boolean = false,
     val message: String? = null,
     val downloadingUrls: Set<String> = emptySet(),
@@ -100,6 +103,8 @@ data class SavedDriver(
     val relinked: Boolean = false,
     val removedByUser: Boolean = false,
     val fromBackup: Boolean = false,
+    // Local only. Empty for older files, imports and releases requiring manual review.
+    val confirmedGpu: String? = null,
 ) {
     val checksum: String? get() = asset.sha256 ?: localSha256
 }

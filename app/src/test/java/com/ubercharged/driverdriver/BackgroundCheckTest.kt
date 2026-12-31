@@ -27,4 +27,12 @@ class BackgroundCheckTest {
         assertNull(BackgroundCheck.read("Checked invalid; downloaded 1 new files."))
         assertNull(BackgroundCheck.read("Checked today • 2 new downloads. Another warning."))
     }
+
+    @Test fun newFeedRetainsItsIdWhenReencodingAndObsoleteFailuresAreDropped() {
+        val at = java.time.Instant.EPOCH
+        val old = BackgroundCheck(at, failed = listOf("WINNative-Emu/Drivers","droid-Deck/Drivers", DriverCatalog.DROID))
+        val once = requireNotNull(BackgroundCheck.read(old.encode()))
+        assertEquals(listOf(DriverCatalog.DROID), once.failed)
+        assertEquals(once, BackgroundCheck.read(once.encode()))
+    }
 }

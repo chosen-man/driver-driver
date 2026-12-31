@@ -29,14 +29,19 @@ fun SavedDriver.matchesSearch(
     }
 }
 
+private fun GameResult.testTime(): Instant? = runCatching { Instant.parse(date) }.getOrNull()
+
 fun workingSetups(entries: List<SavedDriver>, title: String, gpu: String): List<WorkingSetup> {
     if (title.isBlank()) return emptyList()
     // A later failed test supersedes success for that archive and emulator only.
+    val game = title.trim()
+    val model = gpu.trim()
     return entries.flatMap { entry ->
-        entry.currentSuccesses().filter {
-            it.game.trim().equals(title.trim(), true) && it.gpu.trim().equals(gpu.trim(), true)
-        }.map { WorkingSetup(entry, it) }
-    }.sortedByDescending { runCatching { Instant.parse(it.result.date) }.getOrNull() }
+        entry.currentSuccesses().mapNotNull {
+            if (it.game.trim().equals(game, true) && it.gpu.trim().equals(model, true))
+                WorkingSetup(entry, it) to it.testTime() else null
+        }
+    }.sortedByDescending { it.second }.map { it.first }
         .distinctBy { it.result.emulator.trim().lowercase() }
 }
 
@@ -48,20 +53,20 @@ enum class FileCheck(@androidx.annotation.StringRes val label: Int, val problem:
     NO_HASH(R.string.matches_size),
     MISSING(R.string.unavailable_file, true),
     CHANGED(R.string.file_differs, true),
+    DISCONNECTED(R.string.storage_disconnected, true),
     UNREADABLE(R.string.unreadable, true)
 }
 
 fun checkArchive(context: Context, entry: SavedDriver, deep: Boolean = true, cancelled: () -> Boolean = { false }): FileCheck {
-    val uri = entry.documentUri ?: return FileCheck.MISSING
+    val file = entry.documentUri?.toUri() ?: return FileCheck.MISSING
     return try {
-        val file = uri.toUri()
         val info = context.fileInfo(file)
         when {
-            info == null -> FileCheck.MISSING
+            info == null -> if (context.disconnected(file)) FileCheck.DISCONNECTED else FileCheck.MISSING
             info.size != null && info.size != entry.asset.sizeBytes -> FileCheck.CHANGED
             !deep && info.size != null && entry.checksum != null -> FileCheck.PRESENT
             entry.checksum == null -> if (info.size == null) FileCheck.UNREADABLE else FileCheck.NO_HASH
-            !DriverDownloader(context).verify(file, entry.asset.copy(sha256 = entry.checksum), cancelled) -> FileCheck.CHANGED
+            !DriverDownloader(context).verify(file, entry.asset.copy(sha256 = entry.checksum), cancelled, info.size) -> FileCheck.CHANGED
             entry.fromBackup -> FileCheck.BACKUP_MATCH
             entry.asset.sha256 == null -> FileCheck.LOCAL_MATCH
             else -> FileCheck.VERIFIED
@@ -69,7 +74,8 @@ fun checkArchive(context: Context, entry: SavedDriver, deep: Boolean = true, can
     } catch (cancelled: java.util.concurrent.CancellationException) {
         throw cancelled
     } catch (_: Exception) {
-        FileCheck.UNREADABLE
+        if (runCatching { context.disconnected(file) }.getOrDefault(false)) FileCheck.DISCONNECTED
+        else FileCheck.UNREADABLE
     }
 }
 
@@ -102,11 +108,25 @@ fun validArchiveName(name: String, asset: DriverAsset): Boolean {
         matches(tail.substringAfter('-', "")))
 }
 
-internal fun recentlyTestedGames(library: List<SavedDriver>): List<String> =
-    library.asSequence().flatMap { it.results }
-        .filter { it.verdict != DriverVerdict.UNTESTED && it.game.isNotBlank() }
-        .sortedByDescending { runCatching { Instant.parse(it.date) }.getOrNull() }
-        .map { it.game.trim() }
-        .distinctBy { it.lowercase() }
-        .take(5)
-        .toList()
+internal fun recentlyTestedGames(library: List<SavedDriver>): List<String> {
+    // Keep only the five visible titles. Parse each timestamp once. Equal dates preserve input
+    // order, and a missing or unparseable date sorts after every dated result.
+    data class Recent(val name: String, val key: String, val date: Instant?)
+    val top = ArrayList<Recent>(6)
+    for (entry in library) for (result in entry.results) {
+        if (result.verdict == DriverVerdict.UNTESTED || result.game.isBlank()) continue
+        val time = result.testTime()
+        if (top.size == 5 && compareValues(time, top.last().date) <= 0) continue
+        val name = result.game.trim()
+        val key = name.lowercase()
+        val existing = top.indexOfFirst { it.key == key }
+        if (existing >= 0) {
+            if (compareValues(time, top[existing].date) <= 0) continue
+            top.removeAt(existing)
+        }
+        val position = top.indexOfFirst { compareValues(time, it.date) > 0 }
+        top.add(if (position < 0) top.size else position, Recent(name, key, time))
+        if (top.size > 5) top.removeAt(5)
+    }
+    return top.map { it.name }
+}

@@ -8,7 +8,10 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import android.view.InputDevice
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
@@ -51,6 +54,25 @@ internal fun Modifier.focusOutline(): Modifier {
     var focused by remember { mutableStateOf(false) }
     val ring = if (focused) Modifier.border(3.dp, Accent, MaterialTheme.shapes.medium) else Modifier
     return this.onFocusChanged { focused = it.isFocused }.then(ring)
+}
+
+/** Single-line fields use vertical arrows for navigation. In multiline notes keyboard
+ * arrows still move the cursor. A controller and Tab can always leave the editor. */
+@Composable
+internal fun Modifier.formNavigation(singleLine: Boolean = false): Modifier {
+    val focus = LocalFocusManager.current
+    return onPreviewKeyEvent { event ->
+        if (event.type != KeyEventType.KeyDown || event.isCtrlPressed || event.isAltPressed || event.isMetaPressed)
+            return@onPreviewKeyEvent false
+        val vertical = singleLine || event.nativeKeyEvent.isFromSource(InputDevice.SOURCE_DPAD) ||
+            event.nativeKeyEvent.isFromSource(InputDevice.SOURCE_GAMEPAD)
+        when {
+            event.key == Key.Tab -> focus.moveFocus(if (event.isShiftPressed) FocusDirection.Previous else FocusDirection.Next)
+            vertical && event.key == Key.DirectionDown -> focus.moveFocus(FocusDirection.Next)
+            vertical && event.key == Key.DirectionUp -> focus.moveFocus(FocusDirection.Previous)
+            else -> false
+        }
+    }
 }
 
 internal enum class Destination(@androidx.annotation.StringRes val label: Int, val icon: ImageVector) {
@@ -214,7 +236,7 @@ internal fun CreatorMark(name: String) {
     val accent = when (name.lowercase()) {
         "stevenmxz" -> AccentColor.CYAN
         "mr purple" -> AccentColor.VIOLET
-        "winnative" -> AccentColor.BLUE
+        "winnative", "droiddeck" -> AccentColor.BLUE
         "kimchi" -> AccentColor.CORAL
         "mesa android" -> AccentColor.AMBER
         else -> AccentColor.LIME
@@ -223,6 +245,7 @@ internal fun CreatorMark(name: String) {
     val initials = when (name.lowercase()) {
         "stevenmxz" -> "SM"
         "winnative" -> "WN"
+        "droiddeck" -> "DD"
         "kimchi" -> "K"
         else -> name.split(" ").filter(String::isNotBlank).take(2).joinToString("") { it.first().uppercase() }
     }

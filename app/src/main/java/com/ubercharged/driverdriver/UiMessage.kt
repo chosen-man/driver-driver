@@ -47,8 +47,7 @@ internal fun Exception.userMessage(@StringRes fallback: Int = R.string.operation
     is AppFailure -> problem.message
     is java.net.UnknownHostException, is java.net.ConnectException, is java.net.SocketTimeoutException ->
         msg(R.string.network_unavailable)
-    is java.io.IOException -> msg(if (message?.contains("ENOSPC") == true) R.string.storage_full else fallback)
-    else -> msg(fallback)
+    else -> msg(storageIssue()?.label ?: fallback)
 }
 
 internal fun Context.forAppLanguage(): Context = androidx.core.content.ContextCompat.getContextForLanguage(this)

@@ -44,8 +44,19 @@ internal object Hardware {
         }
     }
 
-    // This probe runs on a worker thread. Keep the surface off screen and release it on every exit.
+    // Only a successful renderer probe is stable for this process. Never cache a board
+    // fallback, a user override or a failed probe as an exact GPU for Autopilot.
+    @Volatile private var observed: String? = null
+    fun observedGpu(): String? = observed?.let { identify(it, null, null).label }
+
+    @Synchronized
     fun renderer(): String? {
+        observed?.let { return it }
+        return probe()?.takeUnless { it.isBlank() || it.equals("unknown", true) }?.also { observed = it }
+    }
+
+    // This probe runs on a worker thread. Keep the surface off screen and release it on every exit.
+    private fun probe(): String? {
         val display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
         if (display == EGL14.EGL_NO_DISPLAY || !EGL14.eglInitialize(display, null, 0, null, 0)) return null
         var context = EGL14.EGL_NO_CONTEXT

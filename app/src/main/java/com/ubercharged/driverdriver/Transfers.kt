@@ -41,7 +41,7 @@ class ArchiveWorker(context:Context, params:WorkerParameters):CoroutineWorker(co
             val asset = if (force || entry.releaseUrl.isBlank()) client.resolve(entry.asset) else entry.asset
             val file = DriverDownloader(applicationContext, client).download(
                 destination, entry.creator, asset, force, { isStopped || destination != prefs.destinationUri },
-                { setProgressAsync(workDataOf("bytes" to it)) }, previous?.checksum,
+                { setProgressAsync(workDataOf("bytes" to it)) }, previous?.checksum, library = library,
             )
             try {
                 library.save(entry.copy(asset = asset, documentUri = file.uri, savedAt = java.time.Instant.now().toString(),
@@ -69,13 +69,13 @@ internal fun downloadFailure(error: Exception): Problem = when (error) {
     is AppFailure -> error.problem
     is java.net.SocketTimeoutException -> Problem(msg(R.string.transfer_timeout), retryable = true)
     is java.net.UnknownHostException, is java.net.ConnectException ->
-        Problem(msg(R.string.github_connection), retryable = true)
-    is SecurityException, is java.io.FileNotFoundException -> Problem(msg(R.string.cannot_open_download))
+        Problem(msg(R.string.network_unavailable), retryable = true)
     is java.io.InterruptedIOException -> Problem(msg(R.string.download_stopped))
-    is java.io.IOException -> if (error.message?.contains("ENOSPC") == true)
-        Problem(msg(R.string.storage_full)) else Problem(msg(R.string.transfer_failed), retryable = true)
-    is IllegalStateException -> Problem(msg(R.string.save_driver_failed))
-    else -> Problem(msg(R.string.download_failed))
+    else -> error.destinationIssue()?.let { Problem(msg(it.label)) } ?: when (error) {
+        is java.io.IOException -> Problem(msg(R.string.transfer_failed), retryable = true)
+        is IllegalStateException -> Problem(msg(R.string.save_driver_failed))
+        else -> Problem(msg(R.string.download_failed))
+    }
 }
 
 internal fun NotificationManager.channelEnabled(channel: String): Boolean =

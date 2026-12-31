@@ -38,6 +38,28 @@ class DriverHealthTest {
         assertEquals(old, DriverLibrary.upsert(listOf(old), fresh(same).copy(documentUri = null), true).single())
     }
 
+    @Test fun aSecondArchiveCannotTakeAFileClaimedDuringDownload() {
+        val second = replacement.copy(downloadUrl = asset.downloadUrl.replace("/v1/", "/v2/"))
+        val claimed = old.copy(relinked = true)
+        val incoming = fresh(second).copy(documentUri = claimed.documentUri)
+        val bookmark = incoming.copy(documentUri = null)
+        for (before in listOf(listOf(claimed), listOf(claimed, bookmark))) {
+            val error = assertThrows(AppFailure::class.java) { DriverLibrary.upsert(before, incoming, true) }
+            assertEquals(msg(R.string.already_linked_elsewhere), error.problem.message)
+        }
+        assertEquals(listOf(old), DriverLibrary.upsert(listOf(old), old, true))
+    }
+
+    @Test fun legacySharedLinksDoNotBlockNotesOrRecoveryToASeparateFile() {
+        val alias = fresh(replacement).copy(documentUri = old.documentUri)
+        val before = listOf(old, alias)
+        val edited = old.copy(notes = "edited")
+        assertEquals(listOf(edited, alias), DriverLibrary.upsert(before, edited, false))
+        assertEquals(listOf(old, fresh(replacement)), DriverLibrary.upsert(before, fresh(replacement), true))
+        val unrelated = fresh(asset.copy(id = 125))
+        assertEquals(before + unrelated, DriverLibrary.upsert(before, unrelated, true))
+    }
+
     @Test fun manualEditsNeverUndoARecovery() {
         val recovered = old.copy(documentUri = "content://authority/new", relinked = true)
         val edited = DriverLibrary.upsert(listOf(recovered), old.copy(notes = "edit"), false).single()
@@ -58,7 +80,7 @@ class DriverHealthTest {
         assertFalse(requiresReview(replacement, listOf(old, fresh(replacement)), FileCheck.PRESENT))
         assertFalse(requiresReview(asset, listOf(old), FileCheck.VERIFIED))
         assertFalse(requiresReview(asset.copy(downloadUrl = asset.downloadUrl + ".new"), listOf(old), null))
-        for (problem in listOf(FileCheck.UNREADABLE, FileCheck.CHANGED, FileCheck.MISSING)) {
+        for (problem in listOf(FileCheck.UNREADABLE, FileCheck.CHANGED, FileCheck.MISSING, FileCheck.DISCONNECTED)) {
             assertTrue(requiresReview(asset, listOf(old), problem))
         }
         assertFalse(FileCheck.NO_HASH.verified())

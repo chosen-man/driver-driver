@@ -4,7 +4,7 @@
 
 エミュレーターで使える GPU ドライバーを探し、GitHub で開発者の更新を追いながら、ゲームごとに動作したバージョンを記録できます。対応するエミュレーターがあれば、スマートフォン、タブレット、携帯ゲーム機、Android TV で使えます。
 
-**[最新の APK をダウンロード](https://github.com/chosen-man/driver-driver/releases/latest)** · [GitHub](../../README.md) · [v0.9.4](https://github.com/chosen-man/driver-driver/releases/tag/v0.9.4)
+**[最新の APK をダウンロード](https://github.com/chosen-man/driver-driver/releases/latest)** · [GitHub](../../README.md) · [v0.9.5](https://github.com/chosen-man/driver-driver/releases/tag/v0.9.5)
 
 > APK で Driver Driver をインストールし、エミュレーターでは ZIP または ADPKG を選びます。
 
@@ -41,5 +41,13 @@
 ## 開発者の更新をチェックする
 
 <strong>詳細</strong> でガイドを最後まで進めるか、<strong>スキップ</strong> をタップします。<strong>ドライバー → 開発者 → 自分で追加</strong> を開き、説明が表示されたら <strong>続ける</strong> を選びます。GitHub の公開リポジトリの URL または `所有者名/リポジトリ名` を入力し、<strong>配布元を追加</strong> をタップします。**Releases** でドライバー本体を探し、GitHub が自動生成したソースコードのアーカイブは選ばないでください。
+
+## [Eden Autopilot（ベータ版）](../eden-preview.md)
+
+<strong>詳細 → ゲーム → Eden Autopilot（ベータ版）</strong>
+
+この機能の利用は任意です。Android 11 以降と Android 向けの標準版 Eden 0.2.1 が必要です。許可すると、Driver Driver がドライバーの ZIP ファイルを検証してコピーします。ゲームごとに使うドライバーは Eden で選択してください。問題があれば虫のアイコンをタップしてください。
+
+<img src="images/ja-autopilot.png" alt="Eden Autopilot（ベータ版） · Autopilot を試す · 今はしない · 問題を報告" width="710">
 
 **[問題を報告する](https://github.com/chosen-man/driver-driver/issues/new)** · GPU、Android のバージョン、エミュレーター、ゲーム名、ファイル名をお知らせください。認証コード、個人情報、非公開のファイルは含めないでください。

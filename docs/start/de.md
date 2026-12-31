@@ -4,7 +4,7 @@
 
 Finde Grafiktreiber für deinen Emulator, folge den Entwicklern auf GitHub und merke dir, welche Version bei welchem Spiel funktioniert hat. Mit einem passenden Emulator kannst du die App auf dem Smartphone, Tablet, Handheld oder Android TV nutzen.
 
-**[Aktuelle APK herunterladen](https://github.com/chosen-man/driver-driver/releases/latest)** · [GitHub](../../README.md) · [v0.9.4](https://github.com/chosen-man/driver-driver/releases/tag/v0.9.4)
+**[Aktuelle APK herunterladen](https://github.com/chosen-man/driver-driver/releases/latest)** · [GitHub](../../README.md) · [v0.9.5](https://github.com/chosen-man/driver-driver/releases/tag/v0.9.5)
 
 > Mit der APK installierst du Driver Driver. Die ZIP- oder ADPKG-Datei wählst du im Emulator aus.
 
@@ -41,5 +41,13 @@ Läuft es schlechter, schließe das Spiel, wähle **System**, **Standard** oder 
 ## Einem Entwickler folgen
 
 Schließe in <strong>Erweitert</strong> die Anleitung ab oder tippe auf <strong>Überspringen</strong>. Öffne <strong>Treiber → Entwickler → Hinzufügen</strong> und tippe auf <strong>Weiter</strong>, falls der Hinweis erscheint. Füge den Link zum öffentlichen GitHub-Repository oder `Name/Repository` ein und tippe auf <strong>Quelle hinzufügen</strong>. Die Treiber findest du unter **Releases**. Lass die automatisch erstellten Quellcodearchive aus.
+
+## [Eden Autopilot (Beta)](../eden-preview.md)
+
+<strong>Erweitert → Spiele → Eden Autopilot (Beta)</strong>
+
+Diese optionale Funktion setzt Android 11 oder neuer und die Standardversion von Eden 0.2.1 für Android voraus. Mit deiner Zustimmung prüft und kopiert Driver Driver die ZIP-Datei. Den Treiber für jedes Spiel wählst du in Eden aus. Bei Problemen kannst du auf das Käfersymbol tippen.
+
+<img src="images/de-autopilot.png" alt="Eden Autopilot (Beta) · Autopilot testen · Jetzt nicht · Problem melden" width="710">
 
 **[Problem melden](https://github.com/chosen-man/driver-driver/issues/new)** · Nenne GPU, Android-Version, Emulator, Spiel und Dateinamen. Lass Anmeldecodes, persönliche Daten und private Dateien weg.

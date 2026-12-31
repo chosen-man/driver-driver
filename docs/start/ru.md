@@ -4,7 +4,7 @@
 
 Ищите графические драйверы для эмулятора, следите за обновлениями авторов на GitHub и записывайте, какая версия подошла для каждой игры. Приложением можно пользоваться на смартфоне, планшете, портативной консоли или Android TV с совместимым эмулятором.
 
-**[Скачать последнюю версию APK](https://github.com/chosen-man/driver-driver/releases/latest)** · [GitHub](../../README.md) · [v0.9.4](https://github.com/chosen-man/driver-driver/releases/tag/v0.9.4)
+**[Скачать последнюю версию APK](https://github.com/chosen-man/driver-driver/releases/latest)** · [GitHub](../../README.md) · [v0.9.5](https://github.com/chosen-man/driver-driver/releases/tag/v0.9.5)
 
 > APK нужен для установки Driver Driver. В эмуляторе выбирайте файл ZIP или ADPKG.
 
@@ -41,5 +41,13 @@
 ## Как следить за обновлениями автора
 
 В режиме <strong>Расширенный</strong> пройдите обучение или нажмите <strong>Пропустить</strong>. Откройте <strong>Драйверы → Авторы → Добавить</strong>. Если появится инструкция, нажмите <strong>Продолжить</strong>. Вставьте ссылку на публичный репозиторий GitHub или введите `автор/репозиторий`, затем нажмите <strong>Добавить источник</strong>. Ищите драйверы в разделе **Releases**. Пропускайте архивы с исходным кодом, которые GitHub создаёт автоматически.
+
+## [Eden Autopilot (бета)](../eden-preview.md)
+
+<strong>Расширенный → Игры → Eden Autopilot (бета)</strong>
+
+Эта функция доступна по желанию. Для неё нужны Android 11 или новее и стандартная версия Eden 0.2.1 для Android. С вашего разрешения Driver Driver проверит и скопирует ZIP-архив драйвера. Драйвер для каждой игры вы выбираете в Eden. Если что-то пошло не так, нажмите на значок жука.
+
+<img src="images/ru-autopilot.png" alt="Eden Autopilot (бета) · Попробовать Autopilot · Не сейчас · Сообщить о проблеме" width="710">
 
 **[Сообщить о проблеме](https://github.com/chosen-man/driver-driver/issues/new)** · Укажите GPU, версию Android, эмулятор, игру и имя файла драйвера. Не публикуйте коды входа, личные данные или частные файлы.

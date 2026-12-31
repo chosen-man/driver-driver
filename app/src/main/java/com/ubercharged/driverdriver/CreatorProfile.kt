@@ -48,12 +48,13 @@ internal fun CreatorProfileButton(source: DriverSource, state: DriverUiState, co
 private fun CreatorProfile(source: DriverSource, state: DriverUiState, close: () -> Unit) {
     val context = LocalContext.current
     val repo = source.repo
-    val url = "https://github.com/$repo"
+    val url = DriverCatalog.projectUrl(repo)
+    val gitLab = repo == DriverCatalog.DROID
     val latest = remember(state.releases, repo) {
         state.releases.filter { it.sourceRepo.equals(repo, true) }.maxByOrNull { it.publishedAt }
     }
     val saved = remember(state.library, repo) {
-        state.library.count { it.documentUri != null && it.asset.downloadUrl.startsWith("$url/releases/", ignoreCase = true) }
+        state.library.count { it.documentUri != null && it.asset.repository().equals(repo, true) }
     }
     val faux = repo.equals(DriverCatalog.FAUX, true)
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -65,7 +66,7 @@ private fun CreatorProfile(source: DriverSource, state: DriverUiState, close: ()
                 CreatorMark(source.displayName)
                 Column(Modifier.weight(1f)) {
                     Text(source.displayName, style = type.titleLarge, modifier = Modifier.semantics { heading() })
-                    Text(repo, style = type.bodySmall, color = Muted)
+                    Text(DriverCatalog.displayRepo(repo), style = type.bodySmall, color = Muted)
                 }
                 IconButton(onClick = close) { Icon(Icons.Outlined.Close, stringResource(R.string.close_profile)) }
             }
@@ -91,10 +92,10 @@ private fun CreatorProfile(source: DriverSource, state: DriverUiState, close: ()
                 if (DriverCatalog.isManual(repo))
                     Text(stringResource(R.string.manual_creator_note),
                         style = type.bodyMedium, color = Muted)
-                if (DriverCatalog.isValidRepo(repo)) FlowRow {
+                if (gitLab || DriverCatalog.isValidRepo(repo)) FlowRow {
                     ToolButton(stringResource(R.string.creator_project), Icons.AutoMirrored.Outlined.OpenInNew) { context.openWebLink(url) }
-                    ToolButton(stringResource(R.string.creator_releases), Icons.Outlined.FolderZip) { context.openWebLink("$url/releases") }
-                    ToolButton(stringResource(R.string.github_profile), Icons.Outlined.PersonOutline) {
+                    ToolButton(stringResource(R.string.creator_releases), Icons.Outlined.FolderZip) { context.openWebLink(if (gitLab) DroidDeckFeed.PAGE else "$url/releases") }
+                    if (!gitLab) ToolButton(stringResource(R.string.github_profile), Icons.Outlined.PersonOutline) {
                         context.openWebLink("https://github.com/${repo.substringBefore('/')}")
                     }
                 }
